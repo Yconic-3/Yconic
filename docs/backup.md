@@ -46,7 +46,7 @@ pnpm backup:pull
 - 내려받은 DB 백업이 온전한지(끝까지 만들어졌는지) 확인한다.
 - 서버에서 지워진 파일도 내 컴퓨터에서는 지우지 않는다.
 
-**얼마나 자주**: 자동으로 돌지 않는다. 영상을 올렸거나 콘텐츠를 많이 고친 날, 그리고 적어도 일주일에 한 번 실행한다.
+**얼마나 자주**: 영상을 올렸거나 콘텐츠를 많이 고친 날, 그리고 적어도 일주일에 한 번 실행한다. 아래처럼 예약해 두면 매주 저절로 돈다.
 
 ### 처음 한 번: 접속 정보 적기
 
@@ -60,6 +60,28 @@ YCONIC_SSH_KEY=키 파일의 전체 경로
 ```
 
 값은 업체가 보낸 이용 안내서에 있다.
+
+### 매주 저절로 내려받기 (Windows, 선택)
+
+작업 스케줄러에 등록한다. PowerShell에서, 저장소 폴더 안에서 실행한다. 끝나는 날(`EndBoundary`)은 필요한 만큼으로 바꾼다.
+
+```powershell
+$log = Join-Path $env:USERPROFILE 'yconic-backups\pull.log'
+$node = (Get-Command node).Source
+$arg = '/c "echo [%date% %time%] >> "' + $log + '" & "' + $node + '" scriptsackup-pull.mjs >> "' + $log + '" 2>&1"'
+$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument $arg -WorkingDirectory (Get-Location).Path
+$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '13:00'
+$trigger.EndBoundary = '2026-12-31T23:59:00'
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 1) -DeleteExpiredTaskAfter (New-TimeSpan -Days 1)
+Register-ScheduledTask -TaskName 'Yconic 백업 내려받기' -Action $action -Trigger $trigger -Settings $settings
+```
+
+- 매주 월요일 낮 1시에 돈다. 그때 컴퓨터가 꺼져 있었으면 다음에 켜서 로그인했을 때 돈다.
+- 끝나는 날이 지나면 예약 작업이 저절로 지워진다. 더 쓰려면 다시 등록한다.
+- 결과는 사용자 폴더의 `yconic-backups\pull.log`에 쌓인다. 실패해도 따로 알려 주지 않으므로 가끔 이 파일을 본다.
+- 돌 때 검은 창이 잠깐 떴다 사라진다.
+- 저장소 폴더를 옮기거나, 이 스크립트가 없는 브랜치로 바꿔 둔 채면 실패한다.
+- 지금 한 번 돌려 보기: `Start-ScheduledTask -TaskName 'Yconic 백업 내려받기'` / 없애기: `Unregister-ScheduledTask -TaskName 'Yconic 백업 내려받기'`
 
 ### 주의
 
@@ -142,6 +164,6 @@ sudo systemctl start yconic-backup.service     # 한 번 돌려 본다
 
 ## 아직 없는 것
 
-- 내 컴퓨터로 내려받는 일은 사람이 실행해야 한다.
+- 내 컴퓨터로 내려받는 일은 사람이 실행하거나, 위처럼 그 컴퓨터에 예약해 두어야 한다. 그 컴퓨터가 켜져 있을 때만 돈다.
 - 영상은 서버 안에 두 벌이 없다 (내려받은 것이 유일한 사본이다).
 - 서버가 없어진 뒤 새 서버에 처음부터 되살리는 것은 해 보지 않았다 (각 단계만 따로 확인했다).
