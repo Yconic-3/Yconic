@@ -68,7 +68,7 @@ YCONIC_SSH_KEY=키 파일의 전체 경로
 ```powershell
 $log = Join-Path $env:USERPROFILE 'yconic-backups\pull.log'
 $node = (Get-Command node).Source
-$arg = '/c "echo [%date% %time%] >> "' + $log + '" & "' + $node + '" scriptsackup-pull.mjs >> "' + $log + '" 2>&1"'
+$arg = '/c "echo [%date% %time%] >> "' + $log + '" & "' + $node + '" scripts\backup-pull.mjs >> "' + $log + '" 2>&1"'
 $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument $arg -WorkingDirectory (Get-Location).Path
 $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '13:00'
 $trigger.EndBoundary = '2026-12-31T23:59:00'
