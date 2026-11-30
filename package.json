@@ -10,7 +10,7 @@
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
-    "test": "turbo run test",
+    "test": "turbo run test && node --test \"scripts/*.test.mjs\"",
     "dev:web": "turbo run dev --filter=@yconic/web",
     "dev:api": "turbo run dev --filter=@yconic/api",
     "dev:agent": "turbo run dev --filter=@yconic/user-agent",
@@ -20,7 +20,8 @@
     "db:seed": "pnpm --filter @yconic/database db:seed",
     "db:setup": "pnpm --filter @yconic/database db:setup",
     "share": "node scripts/share.mjs",
-    "share:admin": "node scripts/share.mjs --admin"
+    "share:admin": "node scripts/share.mjs --admin",
+    "backup:pull": "node scripts/backup-pull.mjs"
   },
   "devDependencies": {
     "turbo": "^2.11.10",
