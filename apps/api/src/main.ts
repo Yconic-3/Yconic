@@ -42,7 +42,14 @@ const guidesLimit = limitFromEnv(process.env.AI_DAILY_LIMIT_GUIDES);
 const analyzer = useClaudeAnalyzer
   ? createClaudeVideoAnalyzer({
       model: withDailyLimit(ai, analysisLimit, "영상 분석"),
-      media: createLocalMediaTools({ ffmpeg: process.env.FFMPEG, python: process.env.PYTHON, whisperModel: process.env.WHISPER_MODEL }),
+      media: createLocalMediaTools({
+        ffmpeg: process.env.FFMPEG,
+        python: process.env.PYTHON,
+        whisperModel: process.env.WHISPER_MODEL,
+        // 받아쓰기 속도 (docs/decisions/0024). 비우면 빠른 값(탐색 폭 1, 8개씩 묶기)을 쓴다
+        whisperBeam: process.env.WHISPER_BEAM ? Number(process.env.WHISPER_BEAM) : undefined,
+        whisperBatch: process.env.WHISPER_BATCH ? Number(process.env.WHISPER_BATCH) : undefined,
+      }),
     })
   : createMockAnalyzer();
 const app = await createApp({ config, db, analyzer, ai: ai && withDailyLimit(ai, guidesLimit, "맞춤 안내") });

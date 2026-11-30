@@ -165,16 +165,19 @@ export function createClaudeVideoAnalyzer({ model, media }: ClaudeAnalyzerDeps):
       if (!input.filePath) throw new Error("영상 파일이 없어 분석할 수 없습니다. 영상을 다시 올려 주세요.");
       const warnings: string[] = [];
 
-      onProgress?.("ANALYZING_VIDEO", 10, "영상에서 장면을 뽑는 중입니다.");
+      // 장면 뽑기와 받아쓰기는 서로 기다릴 필요가 없어 함께 시작한다 (docs/decisions/0024). 받아쓰기가 훨씬 오래 걸린다.
+      // 받아쓰기는 실패해도 분석을 계속하므로, 실패를 값으로 바꿔 둔다 (장면 뽑기가 먼저 실패해도 처리되지 않은 오류가 남지 않게)
+      onProgress?.("ANALYZING_VIDEO", 10, "영상에서 장면을 뽑고 강사의 말을 받아 적는 중입니다.");
+      const transcribing = media.transcribe(input.filePath).then(
+        (lines) => ({ lines, error: null as string | null }),
+        (e: unknown) => ({ lines: [] as TranscriptLine[], error: e instanceof Error ? e.message : String(e) }),
+      );
       const frames: Frame[] = await media.extractFrames(input.filePath, input.durationSec);
 
       onProgress?.("EXTRACTING_STEPS", 25, "강사의 말을 받아 적는 중입니다.");
-      let transcript: TranscriptLine[] = [];
-      try {
-        transcript = await media.transcribe(input.filePath);
-      } catch (e) {
-        warnings.push(`강사의 말을 받아 적지 못해 화면만 보고 분석했습니다 (${e instanceof Error ? e.message : String(e)}).`);
-      }
+      const transcribed = await transcribing;
+      const transcript: TranscriptLine[] = transcribed.lines;
+      if (transcribed.error) warnings.push(`강사의 말을 받아 적지 못해 화면만 보고 분석했습니다 (${transcribed.error}).`);
 
       onProgress?.("GENERATING_SCRIPT", 55, "AI가 단계와 음성 안내를 만드는 중입니다.");
       const intro = [

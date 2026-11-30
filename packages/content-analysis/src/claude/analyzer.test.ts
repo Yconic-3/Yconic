@@ -74,6 +74,43 @@ describe("Claude 영상 분석기", () => {
     expect(result.segments[1]!.movements).toEqual(["squat"]);
   });
 
+  it("장면 뽑기와 받아쓰기를 함께 시작한다 (하나가 끝나기를 기다리지 않는다)", async () => {
+    const { model } = fakeModel(answer);
+    const order: string[] = [];
+    let releaseFrames = () => {};
+    const slow: MediaTools = {
+      extractFrames: () => {
+        order.push("frames 시작");
+        return new Promise((resolve) => {
+          releaseFrames = () => resolve([{ atSec: 0, jpegBase64: "AAA" }]);
+        });
+      },
+      transcribe: async () => {
+        order.push("받아쓰기 시작");
+        return [{ start: 1, end: 4, text: "하나 둘" }];
+      },
+    };
+    const running = createClaudeVideoAnalyzer({ model, media: slow }).analyze(input);
+    await new Promise((r) => setTimeout(r, 0));
+    // 장면 뽑기가 아직 끝나지 않았는데 받아쓰기가 이미 시작됐다
+    expect([...order].sort()).toEqual(["frames 시작", "받아쓰기 시작"]);
+    releaseFrames();
+    expect((await running).segments.length).toBeGreaterThan(0);
+  });
+
+  it("장면 뽑기가 실패하면 분석도 실패한다. 함께 돌던 받아쓰기의 실패는 따로 터지지 않는다", async () => {
+    const { model } = fakeModel(answer);
+    const broken: MediaTools = {
+      extractFrames: async () => {
+        throw new Error("영상에서 장면을 뽑지 못했습니다.");
+      },
+      transcribe: async () => {
+        throw new Error("python 없음");
+      },
+    };
+    await expect(createClaudeVideoAnalyzer({ model, media: broken }).analyze(input)).rejects.toThrow(/장면을 뽑지 못했습니다/);
+  });
+
   it("받아쓰기에 실패해도 화면만 보고 분석하고 경고를 남긴다", async () => {
     const { model } = fakeModel(answer);
     const result = await createClaudeVideoAnalyzer({ model, media: media(true) }).analyze(input);
