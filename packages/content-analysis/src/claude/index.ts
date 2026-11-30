@@ -3,4 +3,4 @@
  *   import { createClaudeVideoAnalyzer, createLocalMediaTools } from "@yconic/content-analysis/claude";
  */
 export { ANALYSIS_SCHEMA, createClaudeVideoAnalyzer, normalizeSegments, type ClaudeAnalyzerDeps } from "./analyzer";
-export { createLocalMediaTools, frameInterval, type Frame, type LocalMediaOptions, type MediaTools, type TranscriptLine } from "./media";
+export { createLocalMediaTools, frameArgs, frameInterval, type Frame, type LocalMediaOptions, type MediaTools, type TranscriptLine } from "./media";

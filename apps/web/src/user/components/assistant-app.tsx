@@ -355,6 +355,8 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
   // 시청 화면은 주소(/exercises/[id])가 정한다. 검색 결과는 /search 페이지가 그린다.
   const view: View = useMemo(() => (routeExerciseId ? { name: "exercise", exerciseId: routeExerciseId } : HOME_VIEW), [routeExerciseId]);
   const mode: ShellMode = pathname.startsWith(SUPPLY_PREFIX) ? "supply" : (page?.mode ?? "consume");
+  /** 콘텐츠 올리기 화면에는 말로 하기 상자를 두지 않는다. 영상을 올리고 글을 고치는 화면이라 말로 조작할 일이 없다 (docs/decisions/0024) */
+  const voiceHidden = mode === "supply";
 
   // 화면이 바뀌면 맨 위로 올리고 제목으로 초점을 옮겨, 스크린리더가 새 화면의 처음부터 읽게 한다.
   const viewKey = `${pathname}|${page?.title ?? ""}`;
@@ -412,9 +414,10 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
   const helpButtonRef = useRef<HTMLButtonElement | null>(null);
   /** 운동 화면을 처음 열 때 한 번만 보여 주는 한 줄 안내 */
   const [exerciseTip, setExerciseTip] = useState(false);
+  // 말로 쓰는 법을 알려 주는 안내라서, 콘텐츠 올리기 화면으로 처음 들어온 사람에게는 띄우지 않는다. 운동하기 쪽으로 처음 갈 때 뜬다
   useEffect(() => {
-    if (!readGuideSeen().intro) setGuide("first");
-  }, []);
+    if (!voiceHidden && !readGuideSeen().intro) setGuide("first");
+  }, [voiceHidden]);
   const closeGuide = useCallback(() => {
     const kind = guideRef.current;
     if (!kind) return;
@@ -1496,14 +1499,17 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
     else if (!openMic && !wakeEnabledRef.current && !armedRef.current) stopListener();
   }, [ensureListener, mic, openMic, stopListener]);
 
-  // 마이크가 허용돼 있고 부르면 듣기가 켜져 있으면 계속 듣는다
+  // 마이크가 허용돼 있고 부르면 듣기가 켜져 있으면 계속 듣는다.
+  // 콘텐츠 올리기 화면에는 말로 하기가 없다 (docs/decisions/0024). 듣는 중인지 보여 줄 곳이 없으므로 그 화면에서는 마이크를 끈다
   useEffect(() => {
-    if (wakeEnabled && mic === "granted") {
+    if (voiceHidden) {
+      stopListener();
+    } else if (wakeEnabled && mic === "granted") {
       if (ensureListener()) setVoiceStatus(idleVoiceStatus());
     } else if (!wakeEnabled && !armedRef.current) {
       stopListener();
     }
-  }, [ensureListener, idleVoiceStatus, mic, stopListener, wakeEnabled]);
+  }, [ensureListener, idleVoiceStatus, mic, stopListener, voiceHidden, wakeEnabled]);
 
   const setWakeEnabled = useCallback(
     (on: boolean) => {
@@ -1690,7 +1696,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
         {lastSaid}
       </p>
       {confirmButtons}
-      <p className="m-0 text-[16px] text-ink-3">내가 한 말: {lastHeard ?? "아직 없음"}</p>
+      {!voiceHidden && <p className="m-0 text-[16px] text-ink-3">내가 한 말: {lastHeard ?? "아직 없음"}</p>}
     </section>
   );
 
@@ -1904,9 +1910,11 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-accent focus:px-4 focus:py-3 focus:!text-bg">
           본문으로 건너뛰기
         </a>
-        <a href="#voice" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-accent focus:px-4 focus:py-3 focus:!text-bg">
-          말로 하기로 건너뛰기
-        </a>
+        {!voiceHidden && (
+          <a href="#voice" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-accent focus:px-4 focus:py-3 focus:!text-bg">
+            말로 하기로 건너뛰기
+          </a>
+        )}
         <div aria-live="polite" className="sr-only">
           {announce}
         </div>
@@ -1978,8 +1986,8 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
               </p>
             </section>
           ) : (
-            // ── 다른 화면: 왼쪽 본문 + 오른쪽 말로 하기 ──
-            <div className="grid grid-cols-[minmax(0,1fr)_360px] items-start gap-10 max-[960px]:grid-cols-1">
+            // ── 다른 화면: 왼쪽 본문 + 오른쪽 말로 하기. 콘텐츠 올리기 화면은 본문만 가운데에 둔다 ──
+            <div className={voiceHidden ? "mx-auto w-full max-w-[960px]" : "grid grid-cols-[minmax(0,1fr)_360px] items-start gap-10 max-[960px]:grid-cols-1"}>
               <div className="flex min-w-0 flex-col gap-7">
                 <div className="flex flex-col gap-1.5">
                   <p className="m-0 text-[16px] font-bold text-accent">{eyebrow}</p>
@@ -1987,7 +1995,8 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
                     {pageHeadline}
                   </h1>
                 </div>
-                {!isWatch && guideBox}
+                {/* 콘텐츠 올리기 화면에서는 말로 하라는 첫 인사를 보여 주지 않는다. 그 화면이 알리는 말(분석이 끝났습니다 등)만 보여 준다 */}
+                {!isWatch && !(voiceHidden && lastSaid === GREETING) && guideBox}
                 {isWatch && exerciseTip && (
                   <div className="flex items-start gap-3 rounded-2xl border-2 border-info bg-panel px-[18px] py-4">
                     <p className="m-0 flex-1 text-[18px] leading-[1.55] text-ink">
@@ -2013,10 +2022,12 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
                 {exerciseMissing && <p className="m-0 text-ink-2">공개가 끝났거나 주소가 잘못되었어요. 화면 위 운동하기에서 다시 골라 주세요.</p>}
                 {!shellRoute && children}
               </div>
-              <aside aria-label="안내와 말로 하기" className="sticky top-6 flex flex-col gap-6 rounded-[24px] border-2 border-control bg-panel p-6 max-[960px]:static">
-                {isWatch && guideBox}
-                {speakPanel}
-              </aside>
+              {!voiceHidden && (
+                <aside aria-label="안내와 말로 하기" className="sticky top-6 flex flex-col gap-6 rounded-[24px] border-2 border-control bg-panel p-6 max-[960px]:static">
+                  {isWatch && guideBox}
+                  {speakPanel}
+                </aside>
+              )}
             </div>
           )}
         </main>
