@@ -34,6 +34,7 @@
 | 받아쓰기 도구(faster-whisper) | `~/yconic-venv` |
 | 설정(API 키 포함) | `~/yconic/apps/api/.env`, `~/yconic/apps/user-agent/.env`, `~/yconic/apps/web/.env.production.local` |
 | 관리자 비밀번호 | `~/yconic-admin-passwords.txt` (본인만 읽을 수 있다) |
+| DB 백업 | `~/yconic-backups/db` (매일 한 번, `docs/backup.md`) |
 
 서비스 네 개가 systemd에 등록되어 있다. 죽으면 5초 뒤 다시 켜지고, 서버가 재부팅되어도 켜진다.
 재부팅해 보니 40초~1분 뒤에 사이트가 다시 응답했다 (2026-11-28에 두 번 확인).
@@ -174,7 +175,7 @@ sudo systemctl restart yconic-db yconic-api yconic-agent yconic-web
 - 그래픽카드가 없어서 받아쓰기는 CPU로 돈다. 영상 길이의 절반쯤 걸린다. 4분 18초짜리 영상(1080p)의 장면 뽑기와 받아쓰기가 149초, AI가 약 50초 걸린다 (2026-11-30에 잼, 결정 0024). 그 전에는 같은 영상에 6분 17초가 걸렸다. 받아쓰기 설정은 `apps/api/.env`의 `WHISPER_BEAM`, `WHISPER_BATCH`로 바꾼다.
 - 올린 영상의 재생은 서버 주소와 Vercel 주소 모두에서 된다 (구간 요청 포함).
 - 서버가 꺼지면 Vercel 주소도 운동 목록을 불러오지 못한다.
-- DB와 영상을 따로 백업하지 않는다. 서버 사용 기한이 끝나기 전에 옮겨야 한다.
+- DB는 서버가 매일 한 번 파일로 뽑아 두고(`~/yconic-backups/db`, 7일치), 내 컴퓨터에서 `pnpm backup:pull`로 DB 백업과 영상을 내려받는다 (`docs/backup.md`). 내려받는 일은 자동이 아니다. 서버 사용 기한이 끝나기 전에 옮겨야 한다.
 - 영상은 서버 폴더에 저장한다. 설계 문서의 S3·BullMQ·TTS는 아직이다.
 
 ## 처음 설치한 순서 (다시 만들 때)
@@ -193,3 +194,4 @@ sudo systemctl restart yconic-db yconic-api yconic-agent yconic-web
 8. DB가 처음 켜지면 예시 데이터가 들어간다. 바로 관리자 비밀번호를 바꾼다.
 9. 업체에 쓸 포트 번호(8080)를 알린다.
 10. 서버를 한 번 재부팅해서 서비스 네 개가 저절로 켜지는지, 접속을 끊었다 이은 뒤에도 로그인이 되는지 본다.
+11. 백업을 건다: `sudo apt-get install -y postgresql-client-18` 후 `docs/backup.md`의 "서버에 타이머 등록하기"대로 한다.
