@@ -5,6 +5,9 @@
  * 한 번 차단하면 브라우저가 다시 묻지 않으므로, 설정에서 다시 허용하는 방법을 알려 준다.
  */
 
+import type { PhoneKind } from "./platform";
+import type { ListenError } from "./recognition";
+
 export type MicPermission =
   /** 허용됨 */
   | "granted"
@@ -30,8 +33,19 @@ export interface MicPermissionText {
   canRequest: boolean;
 }
 
-/** 상태마다 화면에 쓰고 읽어 줄 말 */
-export function micPermissionText(state: MicPermission): MicPermissionText {
+/** 차단된 마이크를 다시 허용하는 방법. 휴대폰은 화면 구성이 달라서 따로 안내한다 */
+function deniedHelp(phone: PhoneKind | null): string {
+  if (phone === "android") {
+    return "이 사이트의 마이크가 차단되어 있습니다. 주소창 왼쪽의 아이콘을 누르고 권한에서 마이크를 허용으로 바꾼 뒤 페이지를 새로 고쳐 주세요. 그동안은 말 대신 글로 입력할 수 있습니다.";
+  }
+  if (phone === "ios") {
+    return "이 사이트의 마이크가 차단되어 있습니다. 주소창의 페이지 메뉴에서 웹사이트 설정을 열어 마이크를 허용으로 바꾸거나, 아이폰의 설정 앱에서 사파리의 마이크를 허용으로 바꾼 뒤 페이지를 새로 고쳐 주세요. 그동안은 말 대신 글로 입력할 수 있습니다.";
+  }
+  return "이 사이트의 마이크가 차단되어 있습니다. 주소창 왼쪽의 자물쇠 또는 사이트 정보 아이콘을 누르고, 마이크를 허용으로 바꾼 뒤 페이지를 새로 고쳐 주세요. 그동안은 말 대신 글로 입력할 수 있습니다.";
+}
+
+/** 상태마다 화면에 쓰고 읽어 줄 말. phone: 휴대폰이면 그 종류 (안내하는 위치가 다르다) */
+export function micPermissionText(state: MicPermission, phone: PhoneKind | null = null): MicPermissionText {
   switch (state) {
     case "granted":
       return { label: "허용됨", help: "마이크를 쓸 수 있습니다. 큰 버튼을 누르고 말하세요.", canRequest: false };
@@ -43,17 +57,48 @@ export function micPermissionText(state: MicPermission): MicPermissionText {
         canRequest: true,
       };
     case "denied":
-      return {
-        label: "차단됨",
-        help: "이 사이트의 마이크가 차단되어 있습니다. 주소창 왼쪽의 자물쇠 또는 사이트 정보 아이콘을 누르고, 마이크를 허용으로 바꾼 뒤 페이지를 새로 고쳐 주세요. 그동안은 말 대신 글로 입력할 수 있습니다.",
-        canRequest: true,
-      };
+      return { label: "차단됨", help: deniedHelp(phone), canRequest: true };
     case "no-device":
       return { label: "마이크 없음", help: "연결된 마이크를 찾지 못했습니다. 마이크나 이어폰을 연결한 뒤 다시 눌러 주세요. 그동안은 글로 입력할 수 있습니다.", canRequest: true };
     case "insecure":
       return { label: "쓸 수 없음", help: "보안 연결(https)이 아닌 주소에서는 브라우저가 마이크를 막습니다. https 주소로 접속하거나, 글로 입력해 주세요.", canRequest: false };
     case "unsupported":
-      return { label: "지원 안 함", help: "이 브라우저는 음성 인식을 지원하지 않습니다. 크롬이나 엣지에서 열거나, 글로 입력해 주세요.", canRequest: false };
+      return {
+        label: "지원 안 함",
+        help:
+          phone === "ios"
+            ? "이 브라우저는 음성 인식을 지원하지 않습니다. 사파리에서 열거나, 글로 입력해 주세요."
+            : phone === "android"
+              ? "이 브라우저는 음성 인식을 지원하지 않습니다. 크롬에서 열거나, 글로 입력해 주세요."
+              : "이 브라우저는 음성 인식을 지원하지 않습니다. 크롬이나 엣지에서 열거나, 글로 입력해 주세요.",
+        canRequest: false,
+      };
+  }
+}
+
+/**
+ * 듣기를 시작하지 못했거나 듣다가 멈췄을 때 화면에 쓰고 읽어 줄 말 (docs/decisions/0025).
+ * 사이트의 마이크 권한과 상관없는 까닭이 많다 (기기의 받아쓰기가 꺼짐, 다른 앱이 마이크를 쓰는 중, 인터넷 끊김).
+ * 그래서 "차단됨"으로 뭉뚱그리지 않고 까닭마다 무엇을 하면 되는지 말한다.
+ */
+export function listenProblemText(error: ListenError, phone: PhoneKind | null = null): string {
+  switch (error) {
+    case "unsupported":
+      return micPermissionText("unsupported", phone).help;
+    case "denied":
+      return "마이크를 쓰지 못했습니다. 큰 버튼을 한 번 더 눌러 주세요. 계속 안 되면 브라우저의 사이트 설정에서 마이크를 허용하거나, 글로 입력해 주세요.";
+    case "service":
+      if (phone === "ios") return "아이폰의 받아쓰기가 꺼져 있어 말을 들을 수 없습니다. 설정 앱의 일반, 키보드에서 받아쓰기 사용을 켠 뒤 다시 눌러 주세요. 그동안은 글로 입력할 수 있습니다.";
+      if (phone === "android") return "이 폰의 음성 인식을 쓸 수 없습니다. 설정 앱의 애플리케이션에서 Google 앱의 마이크 권한을 허용한 뒤 다시 눌러 주세요. 그동안은 글로 입력할 수 있습니다.";
+      return "이 기기의 음성 인식 서비스를 쓸 수 없습니다. 다른 브라우저에서 열거나, 글로 입력해 주세요.";
+    case "no-mic":
+      return "마이크를 잡지 못했습니다. 통화 중이거나 다른 앱이 마이크를 쓰고 있으면 끝낸 뒤 다시 눌러 주세요. 그동안은 글로 입력할 수 있습니다.";
+    case "network":
+      return "음성 인식에는 인터넷이 필요합니다. 연결을 확인한 뒤 다시 눌러 주세요. 그동안은 글로 입력할 수 있습니다.";
+    case "gave-up":
+      return "음성 인식이 시작되지 않습니다. 큰 버튼을 다시 눌러 주세요. 계속 안 되면 글로 입력해 주세요.";
+    case "failed":
+      return "음성 인식이 잠시 끊겼습니다. 큰 버튼을 다시 눌러 주세요.";
   }
 }
 

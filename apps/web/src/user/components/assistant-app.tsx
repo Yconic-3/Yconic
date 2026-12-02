@@ -34,8 +34,9 @@ import { parseIntent, type Intent } from "@/user/lib/intent";
 import { HOME_VIEW, type View } from "@/user/lib/navigation";
 import { formatDuration } from "@/user/lib/player";
 import { searchExercises, searchPath, searchTerms, VIDEOS_PATH } from "@/user/lib/search";
-import { micPermissionText, requestMicPermission, watchMicPermission, type MicPermission } from "@/user/lib/mic-permission";
-import { startListening, type Listener, type ListenError } from "@/user/lib/recognition";
+import { listenProblemText, micPermissionText, requestMicPermission, watchMicPermission, type MicPermission } from "@/user/lib/mic-permission";
+import { currentInAppBrowser, currentPhoneKind, inAppBrowserHelp, type PhoneKind } from "@/user/lib/platform";
+import { startListening, type Listener } from "@/user/lib/recognition";
 import { playEarcon } from "@/user/lib/earcon";
 import { FONT_CHOICES, nearestChoice, RATE_CHOICES, SettingsDialog } from "./settings-dialog";
 import { GuideDialog } from "./guide-dialog";
@@ -94,12 +95,6 @@ const SAFETY_MESSAGE =
   "운동을 멈췄습니다. 편한 자세로 쉬세요. 통증이나 어지럼, 숨찬 느낌이 계속되면 운동을 그만하고 주변 사람이나 의료진의 도움을 받으세요.";
 const HELP_MESSAGE =
   "먼저 소리벗이라고 부른 뒤 말해 주세요. 이렇게 말할 수 있습니다. 영상을 찾을 때는 하체 운동, 스트레칭처럼 찾을 말을. 영상을 고를 때는 운동 이름과 시작. 운동 중에는 멈춰, 계속, 다음, 이전, 다시. 그 밖에 음성 안내 꺼, 부르면 듣기 꺼, 스쿼트 배웠어, 로그인, 콘텐츠 올리기, 처음으로, 이전 화면.";
-
-const LISTEN_ERROR_TEXT: Record<ListenError, string> = {
-  unsupported: "이 브라우저는 음성 인식을 지원하지 않아요. 아래 칸에 글로 입력해 주세요.",
-  denied: "마이크 사용이 허용되지 않았어요. 브라우저 설정에서 허용하거나 글로 입력해 주세요.",
-  failed: "음성 인식이 잠시 끊겼어요. 마이크 버튼을 다시 눌러 주세요.",
-};
 
 /** 에이전트에게 함께 보내는 최근 대화 수 */
 const LOG_LIMIT = 8;
@@ -301,6 +296,19 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
   const micRef = useRef(mic);
   micRef.current = mic;
   useEffect(() => watchMicPermission(setMic), []);
+  // 휴대폰 종류와 인앱 브라우저 여부 (안내 문구를 기기에 맞춘다). 서버가 그린 화면과 어긋나지 않게 켜진 뒤에 읽는다
+  const [phone, setPhone] = useState<PhoneKind | null>(null);
+  const phoneRef = useRef(phone);
+  phoneRef.current = phone;
+  const [inApp, setInApp] = useState<string | null>(null);
+  useEffect(() => {
+    setPhone(currentPhoneKind());
+    setInApp(currentInAppBrowser());
+  }, []);
+  /** 듣기를 시작하지 못했거나 듣다가 멈춘 까닭 (화면에 계속 보여 준다. 다시 듣기 시작하면 지운다) */
+  const [listenProblem, setListenProblem] = useState<string | null>(null);
+  /** 큰 버튼을 마지막으로 누른 시각. 누른 직후의 실패만 소리 내어 알린다 (저절로 시작하다 실패한 것은 조용히 둔다) */
+  const lastTapAtRef = useRef(0);
 
   const rateRef = useRef(rate);
   rateRef.current = rate;
@@ -385,6 +393,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
    * 다시 말로 하거나(마이크) 운동 단계 안내를 읽을 때는 소리를 낸다. 스크린리더에는 알림으로 알린다.
    */
   const quietRepliesRef = useRef(false);
+  const sayRef = useRef<(text: string) => unknown>(() => undefined);
   const say = useCallback(
     (text: string, audioUrl?: string | null, opts?: { fitSec?: number; guide?: boolean; spoken?: Promise<boolean> }) => {
       addMessage("bot", text);
@@ -402,6 +411,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
     },
     [addMessage],
   );
+  sayRef.current = say;
 
   // ── 사용법 안내 (docs/decisions/0013): 처음 한 번만 저절로 뜨고, 그 뒤로는 부를 때만 연다 ──
   const [guide, setGuide] = useState<"first" | "replay" | null>(null);
@@ -810,7 +820,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
    */
   const askMicPermission = useCallback(async (opts?: { thenListen?: boolean }): Promise<boolean> => {
     if (micRef.current === "denied") {
-      const help = micPermissionText("denied").help;
+      const help = micPermissionText("denied", phoneRef.current).help;
       setVoiceStatus(`마이크 권한: 차단됨`);
       void say(help);
       return false;
@@ -831,8 +841,8 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
       }
       return true;
     }
-    setVoiceStatus(`마이크 권한: ${micPermissionText(result).label}`);
-    void say(micPermissionText(result).help);
+    setVoiceStatus(`마이크 권한: ${micPermissionText(result, phoneRef.current).label}`);
+    void say(micPermissionText(result, phoneRef.current).help);
     return false;
   }, [say]);
 
@@ -1464,7 +1474,10 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
   /** 마이크 듣기를 켠다 (이미 켜져 있으면 그대로) */
   const ensureListener = useCallback((): boolean => {
     if (listenerRef.current) return true;
+    setListenProblem(null);
     const listener = startListening({
+      // 안드로이드 크롬은 말하는 중인 것도 '끝난 말'로 표시한다 (recognition.ts)
+      android: currentPhoneKind() === "android",
       onText: (text) => heardRef.current(text),
       // 더 이을 말이 없는 짧은 말("다음", 묻는 말에 "네")은 덜, 덜 끝난 것 같은 말은 더 기다린다 (0019)
       endOfSpeechMs: (heardSoFar) => endOfSpeechWaitMs(heardSoFar, { awaitingAnswer: pendingConfirmRef.current !== null, onExercise: exerciseOpenRef.current }),
@@ -1477,12 +1490,27 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
         if (getSpeechState().speaking) stopSpeaking();
       },
       onError: (error) => {
-        // 잠깐 끊긴 것(failed)은 알아서 다시 듣는다. 알릴 것은 지원 안 함·권한 거부뿐
+        // 잠깐 끊긴 것(failed)은 알아서 다시 듣는다. 그 밖에는 듣기가 멈췄으므로 까닭을 알린다
         if (error === "failed") return;
-        setVoiceStatus(LISTEN_ERROR_TEXT[error]);
-        if (error === "denied") setMic("denied");
         listenerRef.current = null;
         setListening(false);
+        // 듣는 중 표시를 끈다 (버튼이 "듣는 중"으로 남지 않게)
+        clearArmTimer();
+        gateRef.current.disarm();
+        armedRef.current = false;
+        setArmed(false);
+        // 사이트의 마이크가 정말 차단됐는지는 브라우저의 권한 상태가 따로 알려 준다 (watchMicPermission).
+        // 여기서 "차단됨"으로 못 박으면, 누르지 않고 시작해서 막힌 것까지 차단으로 보여 다시 누를 수 없게 된다
+        const text = listenProblemText(error, phoneRef.current);
+        const tapped = Date.now() - lastTapAtRef.current < 8000;
+        // 저절로 시작하다 막힌 것(부르면 듣기)은 조용히 둔다. 큰 버튼을 누르면 그때 다시 시도한다
+        if (!tapped && (error === "denied" || error === "gave-up")) {
+          setVoiceStatus("큰 버튼을 누르고 말하세요.");
+          return;
+        }
+        setListenProblem(text);
+        setVoiceStatus(text);
+        if (tapped) void sayRef.current(text);
       },
     });
     if (!listener) return false;
@@ -1523,6 +1551,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
 
   /** 큰 버튼: "소리벗"이라고 부른 것과 같다. 듣는 중에 누르면 그만 듣는다 */
   const pressToTalk = useCallback(async () => {
+    lastTapAtRef.current = Date.now();
     quietRepliesRef.current = false;
     cancelFollowUp();
     if (armedRef.current) {
@@ -1534,6 +1563,8 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
       const ok = await askMicPermission({ thenListen: true });
       if (!ok) return;
     }
+    // 권한을 묻고 안내를 읽느라 시간이 지났을 수 있다. 지금부터의 실패를 "방금 누른 것"으로 보고 알린다
+    lastTapAtRef.current = Date.now();
     if (!ensureListener()) return;
     arm();
   }, [arm, askMicPermission, disarm, ensureListener]);
@@ -1743,9 +1774,20 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
         </p>
       </div>
 
+      {inApp && (
+        <p role="note" className="m-0 rounded-2xl border-2 border-warn bg-warn-tint px-4 py-3 text-[16px] leading-[1.5] text-warn-ink">
+          {inAppBrowserHelp(inApp, phone)}
+        </p>
+      )}
+      {listenProblem && (
+        <p role="alert" className="m-0 rounded-2xl border-2 border-warn bg-warn-tint px-4 py-3 text-[16px] leading-[1.5] text-warn-ink">
+          {listenProblem}
+        </p>
+      )}
+
       {mic !== null && mic !== "granted" && micPermissionText(mic).canRequest && (
         <p className={`m-0 text-[16px] text-ink-3 ${isHome ? "text-center" : ""}`}>
-          마이크 권한: {micPermissionText(mic).label}.{" "}
+          마이크 권한: {micPermissionText(mic, phone).label}.{" "}
           <button type="button" onClick={() => void askMicPermission()} className="font-bold text-info underline decoration-2 underline-offset-[5px] hover:text-info-light">
             {mic === "denied" ? "다시 허용하는 방법 듣기" : "마이크 사용 허용하기"}
           </button>
