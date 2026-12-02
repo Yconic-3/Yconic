@@ -1739,7 +1739,8 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
     <section id="voice" aria-label="말로 하기" className="flex flex-col gap-5">
       {!isHome && <h2 className="m-0 text-[20px] font-extrabold">말로 하기</h2>}
       <div className="flex flex-col gap-2 max-[960px]:fixed max-[960px]:inset-x-0 max-[960px]:bottom-0 max-[960px]:z-30 max-[960px]:border-t-2 max-[960px]:border-line max-[960px]:bg-panel max-[960px]:px-4 max-[960px]:pb-4 max-[960px]:pt-2.5">
-        {showTtsControl && (
+        {/* 운동 화면에는 조작 막대의 "멈춤"이 있다. 읽을 때마다 이 단추가 나타났다 사라지면 아래 막대의 높이가 흔들린다 */}
+        {showTtsControl && !isWatch && (
           <button
             type="button"
             onClick={toggleTtsPause}
@@ -1754,7 +1755,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
           type="button"
           onClick={() => void pressToTalk()}
           aria-pressed={armed}
-          className={`flex w-full items-center justify-center gap-4 rounded-3xl font-extrabold text-bg ${isHome ? "min-h-[120px] text-[30px]" : "min-h-[96px] text-[26px]"} max-[960px]:min-h-[84px] max-[960px]:text-[24px] ${
+          className={`flex w-full items-center justify-center gap-4 rounded-3xl font-extrabold text-bg ${isHome ? "min-h-[120px] text-[30px]" : "min-h-[96px] text-[26px]"} ${isWatch ? "max-[960px]:min-h-[64px] max-[960px]:text-[22px]" : "max-[960px]:min-h-[84px] max-[960px]:text-[24px]"} ${
             armed ? "bg-accent-hover shadow-[0_0_0_6px_rgba(220,243,95,0.35)]" : "bg-accent-grad"
           }`}
         >
@@ -1818,17 +1819,47 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
 
   // ── 시청 화면 ──
   const watchPlayLabel = session.playing ? "멈춤" : session.started && session.state === "PAUSED" ? "계속" : "시작";
+  /**
+   * 시청 화면 (docs/decisions/0026). 위에서부터: 영상 → 조작 막대 → 지금 단계 → 전체 단계(접힘) → 주의.
+   * 예전에는 시작하기 전에 영상을 숨기고 단계 목록을 다 펼쳐서, "시작"이 단계 12개 뒤에 있었다
+   * (폰에서는 다섯 화면 아래, 화면 읽기 프로그램으로는 탭 30번).
+   */
+  const watchVideo = exercise && (
+    <section aria-label="영상" className="relative overflow-hidden rounded-[24px] border-[3px] border-accent bg-black">
+      {videoUrl ? (
+        // 시작하기 전에는 영상의 자체 조작 막대를 감춘다. 거기서 재생하면 안내 없이 영상만 나오기 때문이다
+        <video ref={videoRef} src={videoUrl} controls={session.started} playsInline preload="metadata" className="aspect-video w-full" aria-label={`${exercise.title} 영상`} />
+      ) : (
+        <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 bg-[radial-gradient(ellipse_at_center,rgba(220,243,95,0.12),transparent_60%)] px-6 text-center">
+          <p className="m-0 text-[22px] font-bold">이 운동은 영상 없이 소리로 안내해요</p>
+          <p className="m-0 text-[18px] text-ink-2">시간에 맞춰 단계 안내를 들려 드려요.</p>
+        </div>
+      )}
+      {/* 시작 전: 영상을 눌러도 시작한다. 바로 아래 조작 막대의 "시작"과 같은 일이라 화면 읽기 프로그램에는 감춘다 */}
+      {!session.started && videoUrl && (
+        <button type="button" tabIndex={-1} aria-hidden onClick={togglePlay} className="absolute inset-0 flex items-center justify-center bg-black/25 hover:bg-black/10">
+          <span className="flex h-20 w-20 items-center justify-center rounded-full bg-accent-grad text-bg shadow-[0_8px_30px_rgba(0,0,0,0.6)]">
+            <Icon d={ICONS.play} size={36} />
+          </span>
+        </button>
+      )}
+    </section>
+  );
+
   const watchBody = exercise && (
     <>
-      {/* 진행 막대: 시작하면 몇 단계째인지 보인다 */}
+      {/* 진행: 시작하면 몇 단계째인지 보인다 */}
       {session.started && (
-        <section aria-labelledby="progress-title" className="flex flex-col gap-3">
+        <section aria-labelledby="progress-title" className="flex flex-col gap-2">
           <div className="flex items-baseline justify-between gap-4">
-            <h2 id="progress-title" className="m-0 text-[20px] font-extrabold">
-              전체 단계
+            <h2 id="progress-title" className="sr-only">
+              진행
             </h2>
+            <span className="text-[16px] text-ink-3" aria-hidden>
+              진행
+            </span>
             <span className="text-[18px] font-bold tabular-nums">
-              <span className="text-accent">{session.segmentIndex + 1}</span> / {segmentTotal}
+              <span className="text-accent">{session.segmentIndex + 1}</span> / {segmentTotal} 단계
             </span>
           </div>
           <ol className="m-0 grid list-none gap-3 p-0" style={{ gridTemplateColumns: `repeat(${Math.min(segmentTotal, 6)}, minmax(0, 1fr))` }}>
@@ -1851,61 +1882,62 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
         </section>
       )}
 
-      {/* 지금 단계 카드: 영상(없으면 안내) + 지금 단계 이름과 안내. 시작 전에는 숨겨 두고 전체 단계 목록을 보여 준다 */}
-      <section hidden={!session.started} aria-label="지금 단계" className="overflow-hidden rounded-[24px] border-[3px] border-accent bg-panel">
-        <div className="relative bg-black">
-          {videoUrl ? (
-            <video ref={videoRef} src={videoUrl} controls playsInline preload="metadata" className="aspect-video w-full" aria-label={`${exercise.title} 영상`} />
-          ) : (
-            <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 bg-[radial-gradient(ellipse_at_center,rgba(220,243,95,0.12),transparent_60%)] px-6 text-center">
-              <p className="m-0 text-[22px] font-bold">이 운동은 영상 없이 소리로 안내해요</p>
-              <p className="m-0 text-[18px] text-ink-2">시간에 맞춰 단계 안내를 들려 드려요.</p>
-            </div>
-          )}
+      {/* 지금 단계: 이름과 안내 */}
+      {currentSegment && (
+        <section aria-label="지금 단계" className="flex flex-col gap-2 rounded-[24px] border-2 border-control bg-panel px-6 py-5">
+          <p className="m-0 text-[17px] font-bold text-accent">
+            {session.segmentIndex + 1}단계 · {session.state === "COMPLETED" ? "끝" : session.started ? "지금" : "여기서 시작"}
+          </p>
+          <h2 className="m-0 text-[30px] font-extrabold leading-tight max-[960px]:text-[24px]">{currentSegment.title}</h2>
+          <p className="m-0 text-[20px] leading-[1.6] text-ink max-[960px]:text-[18px]">{guideOf(currentSegment) || "이 단계는 영상 소리 그대로 따라 해요."}</p>
+          {guideFor(currentSegment).reason && <p className="m-0 text-[16px] text-ink-3">{guideFor(currentSegment).reason}</p>}
+        </section>
+      )}
+
+      {/* 운동 화면을 처음 연 사람에게만, 시작하기 전까지만 보여 준다 */}
+      {exerciseTip && !session.started && (
+        <div className="flex items-start gap-3 rounded-2xl border-2 border-info bg-panel px-[18px] py-4">
+          <p className="m-0 flex-1 text-[18px] leading-[1.55] text-ink">
+            <span className="font-bold text-info">처음이라면.</span> {EXERCISE_TIP}
+          </p>
           <button
             type="button"
-            onClick={togglePlay}
-            className="absolute right-4 top-4 flex min-h-[48px] items-center gap-2 rounded-xl border-2 border-ink bg-bg/85 px-4 text-[17px] font-bold text-ink hover:border-accent"
+            onClick={() => setExerciseTip(false)}
+            aria-label="이 안내 닫기"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-control bg-bg text-ink hover:border-accent hover:bg-hover"
           >
-            <Icon d={session.playing ? ICONS.pause : ICONS.play} size={20} />
-            {session.playing ? "동작 멈춤" : "동작 계속"}
+            <Icon d={ICONS.close} size={22} />
           </button>
         </div>
-        {currentSegment && (
-          <div className="flex flex-col gap-2 px-6 py-5">
-            <p className="m-0 text-[17px] font-bold text-accent">
-              {session.segmentIndex + 1}단계 · {session.state === "COMPLETED" ? "끝" : "지금"}
-            </p>
-            <h2 className="m-0 text-[30px] font-extrabold leading-tight">{currentSegment.title}</h2>
-            <p className="m-0 text-[20px] leading-[1.6] text-ink">{guideOf(currentSegment) || "이 단계는 영상 소리 그대로 따라 해요."}</p>
-            {guideFor(currentSegment).reason && <p className="m-0 text-[16px] text-ink-3">{guideFor(currentSegment).reason}</p>}
-          </div>
-        )}
-      </section>
-
-      {!session.started && (
-        <Section id="steps-title" title="전체 단계">
-          <ol className="m-0 flex list-none flex-col gap-3 p-0">
-            {exercise.segments.map((seg, i) => {
-              const current = i === session.segmentIndex;
-              const g = guideFor(seg);
-              return (
-                <li key={seg.id}>
-                  <ListButton
-                    icon={current ? ICONS.speaker : ICONS.dot}
-                    title={`${i + 1}단계. ${seg.title}`}
-                    mark={current ? " (지금)" : ""}
-                    sub={`${g.text || "이 단계는 영상 소리 그대로 따라 해요."}${g.reason ? ` · ${g.reason}` : ""}`}
-                    current={current}
-                    currentKind="step"
-                    onClick={() => session.goToSegment(i)}
-                  />
-                </li>
-              );
-            })}
-          </ol>
-        </Section>
       )}
+
+      {/* 전체 단계: 접어 둔다. 펼치면 단계를 눌러 그 단계로 갈 수 있다 */}
+      <details className="group rounded-[20px] border-2 border-control bg-panel">
+        <summary className="flex min-h-[60px] cursor-pointer list-none items-center justify-between gap-3 px-5 text-[20px] font-extrabold [&::-webkit-details-marker]:hidden">
+          <span>전체 단계 {segmentTotal}개</span>
+          <span className="text-[16px] font-bold text-ink-3 group-open:hidden">펼치기</span>
+          <span className="hidden text-[16px] font-bold text-ink-3 group-open:inline">접기</span>
+        </summary>
+        <ol className="m-0 flex list-none flex-col gap-3 border-t-2 border-line p-4">
+          {exercise.segments.map((seg, i) => {
+            const current = i === session.segmentIndex;
+            const g = guideFor(seg);
+            return (
+              <li key={seg.id}>
+                <ListButton
+                  icon={current ? ICONS.speaker : ICONS.dot}
+                  title={`${i + 1}단계. ${seg.title}`}
+                  mark={current ? " (지금)" : ""}
+                  sub={`${g.text || "이 단계는 영상 소리 그대로 따라 해요."}${g.reason ? ` · ${g.reason}` : ""}`}
+                  current={current}
+                  currentKind="step"
+                  onClick={() => session.goToSegment(i)}
+                />
+              </li>
+            );
+          })}
+        </ol>
+      </details>
 
       {exercise.precautions.length > 0 && <Caution label="주의할 자세">{exercise.precautions.join(" ")}</Caution>}
 
@@ -1917,7 +1949,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
     </>
   );
 
-  /** 시청 화면 아래에 붙는 조작 막대: 이전 단계 · 시작/멈춤 · 다음 단계 · 다시 듣기 */
+  /** 영상 바로 아래의 조작 막대: 이전 단계 · 시작/멈춤 · 다음 단계 · 다시 듣기. 넓은 화면에서는 내려가도 화면 아래에 붙어 따라온다 */
   const watchControls = exercise && (
     <nav
       aria-label="운동 조작"
@@ -2039,25 +2071,11 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
                 </div>
                 {/* 콘텐츠 올리기 화면에서는 말로 하라는 첫 인사를 보여 주지 않는다. 그 화면이 알리는 말(분석이 끝났습니다 등)만 보여 준다 */}
                 {!isWatch && !(voiceHidden && lastSaid === GREETING) && guideBox}
-                {isWatch && exerciseTip && (
-                  <div className="flex items-start gap-3 rounded-2xl border-2 border-info bg-panel px-[18px] py-4">
-                    <p className="m-0 flex-1 text-[18px] leading-[1.55] text-ink">
-                      <span className="font-bold text-info">처음이라면.</span> {EXERCISE_TIP}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setExerciseTip(false)}
-                      aria-label="이 안내 닫기"
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 border-control bg-bg text-ink hover:border-accent hover:bg-hover"
-                    >
-                      <Icon d={ICONS.close} size={22} />
-                    </button>
-                  </div>
-                )}
-                {isWatch && watchBody}
+                {isWatch && watchVideo}
                 {isWatch && watchControls}
+                {isWatch && watchBody}
                 {isWatch && (
-                  <p className="m-0 text-[15px] text-ink-3">
+                  <p className="m-0 text-[15px] text-ink-3 max-[960px]:hidden">
                     키보드: 스페이스 시작·멈춤 · ← → 이전·다음 단계 · R 다시 듣기. 운동 중에는 "소리벗" 없이 바로 말해도 들어요.
                   </p>
                 )}
