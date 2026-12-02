@@ -1,4 +1,4 @@
-import type { AdminApiErrorCode, ContentJob, CreateContentJobInput, Id, MyContent, SubmitMyContentInput, UpdateMyGuidesInput, VideoAsset } from "@yconic/shared-types";
+import type { AdminApiErrorCode, ContentJob, CreateContentJobInput, Id, MyContent, SubmitMyContentInput, UpdateMyContentInput, VideoAsset } from "@yconic/shared-types";
 
 /**
  * 회원 콘텐츠 올리기에 쓰는 데이터 접근 (shared-types/creator-api.ts).
@@ -13,7 +13,10 @@ export interface CreatorApi {
   getJob(id: Id): Promise<ContentJob>;
   listMyContents(): Promise<MyContent[]>;
   getMyContent(id: Id): Promise<MyContent>;
-  updateMyGuides(id: Id, input: UpdateMyGuidesInput): Promise<MyContent>;
+  /** 제목·소개·주의사항과 단계별 음성 안내를 고친다 */
+  updateMyContent(id: Id, input: UpdateMyContentInput): Promise<MyContent>;
+  /** 내 콘텐츠의 영상을 재생할 주소. 없으면 null */
+  getVideoPlaybackUrl(video: VideoAsset): Promise<string | null>;
   submitMyContent(id: Id, input: SubmitMyContentInput): Promise<MyContent>;
 }
 

@@ -18,7 +18,7 @@ export const CONTENT_JOB_STATUS_LABELS: Record<ContentJobStatus, string> = {
   ANALYZING_VIDEO: "영상 분석 중",
   EXTRACTING_STEPS: "동작 구간 추출 중",
   GENERATING_SCRIPT: "안내문 생성 중",
-  GENERATING_TTS: "음성 생성 중",
+  GENERATING_TTS: "안내 정리 중",
   COMPLETED: "완료",
   FAILED: "실패",
 };

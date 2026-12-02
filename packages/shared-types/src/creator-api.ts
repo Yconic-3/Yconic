@@ -1,5 +1,5 @@
 import type { Id } from "./common";
-import { CONTENT_STATUS_LABELS, type ExerciseContent } from "./exercise";
+import type { ExerciseContent } from "./exercise";
 import { findVisualOnlyPhrases, validateExerciseContent } from "./validation";
 import { EDITABLE_STATUSES } from "./workflow";
 
@@ -13,8 +13,10 @@ import { EDITABLE_STATUSES } from "./workflow";
  *   GET   /me/content-jobs/:id          → ContentJob
  *   GET   /me/contents                  → MyContent[]
  *   GET   /me/contents/:id              → MyContent
- *   PATCH /me/contents/:id/guides       UpdateMyGuidesInput → MyContent
- *   POST  /me/contents/:id/submit       SubmitMyContentInput → MyContent    (검수 요청)
+ *   PATCH /me/contents/:id              UpdateMyContentInput → MyContent
+ *   PATCH /me/contents/:id/guides       위와 같다 (예전 화면이 쓰던 주소)
+ *   POST  /me/contents/:id/submit       SubmitMyContentInput → MyContent    (공개 요청)
+ * 화면에서는 관리자 화면과 같은 말을 쓴다: 검수 요청 = "공개 요청", 초안 = "비공개".
  * 오류는 { code, message } 모양이다 (관리자 API와 같은 코드).
  */
 
@@ -26,9 +28,17 @@ export function toMyContent(c: ExerciseContent): MyContent {
   return rest;
 }
 
-/** 단계별 음성 안내만 고친다. 구간 시각·순서는 운영자가 관리자 화면에서 고친다 */
-export interface UpdateMyGuidesInput {
+/**
+ * 올린 사람이 고칠 수 있는 것: 제목·소개(요약)·주의사항과 단계별 음성 안내.
+ * 구간 시각·순서·분류는 운영자가 관리자 화면에서 고친다.
+ */
+export interface UpdateMyContentInput {
   expectedVersion: number;
+  /** 보내지 않으면 그대로 둔다 */
+  title?: string;
+  summary?: string;
+  precautions?: string[];
+  /** 고친 단계만 보낸다 */
   segments: { id: Id; voiceGuide: string }[];
 }
 
@@ -49,21 +59,23 @@ export function stepsWithVisualPhrases(content: Pick<ExerciseContent, "segments"
 }
 
 /**
- * 올린 사람이 검수를 요청할 수 없는 이유. 요청할 수 있으면 null.
- * 관리자 검수 요청보다 엄격하다: 시각 의존 표현("이렇게", "여기" 등)이 남아 있으면 막는다.
+ * 올린 사람이 공개를 요청할 수 없는 이유. 요청할 수 있으면 null.
+ * 관리자의 공개 요청보다 엄격하다: 시각 의존 표현("이렇게", "여기" 등)이 남아 있으면 막는다.
  * 음성 안내가 빈 단계는 운영자가 판단하도록 막지 않는다 (일반 사용자도 함께 쓰므로, CLAUDE.md).
+ * 소개(요약)는 올린 사람이 쓴다. 비어 있으면 운영자가 공개할 수 없어 되돌려 보내게 되므로 여기서 막는다.
  */
 export function creatorSubmitBlockedReason(
   content: Pick<ExerciseContent, "status" | "title" | "summary" | "precautions" | "segments"> & { video: Pick<ExerciseContent["video"], "durationSec"> },
   confirmed: boolean,
 ): string | null {
-  if (!canCreatorEdit(content)) return `${CONTENT_STATUS_LABELS[content.status]} 상태에서는 검수를 요청할 수 없습니다.`;
+  if (!canCreatorEdit(content)) return "이미 공개를 요청했거나 공개된 콘텐츠입니다.";
   const visual = stepsWithVisualPhrases(content);
   if (visual.length > 0) {
     return `화면을 봐야 알 수 있는 표현이 ${visual.join(", ")}단계에 남아 있습니다. 고친 뒤 다시 요청해 주세요.`;
   }
-  // 요약이 비어 있는 것은 운영자가 채울 수 있으므로 막지 않는다
-  const errors = validateExerciseContent({ ...content, summary: content.summary || "-" }).filter(
+  if (!content.title.trim()) return "운동 이름을 적어 주세요.";
+  if (!content.summary.trim()) return "운동 소개를 적어 주세요. 운동을 고를 때 읽어 주는 글입니다.";
+  const errors = validateExerciseContent(content).filter(
     (i) => i.severity === "ERROR" && !i.field.endsWith(".voiceGuide"),
   );
   if (errors.length > 0) return errors[0]!.message;

@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, UploadedFile, UseGuards, UseInterceptors } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import type { AuthAccount, ContentJob, LearningProfile, MyContent, MyCourses, PersonalizedGuides, UploadProgress, UploadSession, UploadStatus, VideoAsset } from "@yconic/shared-types";
-import { parseCreateJob, parseCreateUpload, parseMyCourses, parseRecordPractice, parseSetMovement, parseSubmitMy, parseUpdateMyGuides, parseVideoMeta } from "../admin/validate";
+import { parseCreateJob, parseCreateUpload, parseMyCourses, parseRecordPractice, parseSetMovement, parseSubmitMy, parseUpdateMyContent, parseVideoMeta } from "../admin/validate";
 import { AuthGuard, CurrentAccount } from "../auth/guards";
 import type { UploadedVideoFile } from "../content/content.ops";
 import { LearningService } from "./learning.service";
@@ -123,9 +123,15 @@ export class MeController {
     return this.me.getContent(account, id);
   }
 
+  @Patch("contents/:id")
+  updateContent(@CurrentAccount() account: AuthAccount, @Param("id") id: string, @Body() body: unknown): Promise<MyContent> {
+    return this.me.updateContent(account, id, parseUpdateMyContent(body));
+  }
+
+  /** 예전 화면이 쓰던 주소. 열어 둔 화면이 저장에 실패하지 않게 남겨 둔다 */
   @Patch("contents/:id/guides")
   updateGuides(@CurrentAccount() account: AuthAccount, @Param("id") id: string, @Body() body: unknown): Promise<MyContent> {
-    return this.me.updateGuides(account, id, parseUpdateMyGuides(body));
+    return this.me.updateContent(account, id, parseUpdateMyContent(body));
   }
 
   @Post("contents/:id/submit")

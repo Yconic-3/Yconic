@@ -397,10 +397,10 @@ describe("회원 콘텐츠 올리기 (/me)", () => {
     expect((await ed.post("/me/content-jobs", { videoId: video.id, title: "x", category: "STRENGTH", difficulty: "BEGINNER", requestNote: "" })).status).toBe(404);
   });
 
-  it("음성 안내를 고치면 버전이 오르고, 시각 의존 표현이 남으면 검수 요청을 막는다", async () => {
+  it("음성 안내를 고치면 버전이 오르고, 시각 의존 표현이 남으면 공개 요청을 막는다", async () => {
     const { me, content } = await memberDraft();
     const seg = content.segments[1]!;
-    const edited = await me.patch<MyContent>(`/me/contents/${content.id}/guides`, {
+    const edited = await me.patch<MyContent>(`/me/contents/${content.id}`, {
       expectedVersion: content.version,
       segments: [{ id: seg.id, voiceGuide: "다리를 이렇게 들어 올립니다." }],
     });
@@ -413,19 +413,56 @@ describe("회원 콘텐츠 올리기 (/me)", () => {
     expect(blocked.body.message).toMatch(/2단계/);
 
     // 옛 버전으로 고치면 409
-    expect((await me.patch(`/me/contents/${content.id}/guides`, { expectedVersion: content.version, segments: [] })).status).toBe(409);
+    expect((await me.patch(`/me/contents/${content.id}`, { expectedVersion: content.version, segments: [] })).status).toBe(409);
   });
 
-  it("확인 표시를 하고 검수를 요청하면 운영자가 승인·공개하고, 올린 사람은 승인할 수 없다", async () => {
+  it("올린 사람이 운동 이름·소개·주의사항을 고친다. 보내지 않은 것은 그대로 둔다", async () => {
     const { me, content } = await memberDraft();
+    const edited = await me.patch<MyContent>(`/me/contents/${content.id}`, {
+      expectedVersion: content.version,
+      title: " 서서 하는 레그 레이즈 ",
+      summary: "의자를 잡고 서서 다리를 옆으로 들어 올립니다.",
+      precautions: ["무릎이 아프면 멈추세요.", "  "],
+      segments: [],
+    });
+    expect(edited.status).toBe(200);
+    expect(edited.body.title).toBe("서서 하는 레그 레이즈");
+    expect(edited.body.summary).toBe("의자를 잡고 서서 다리를 옆으로 들어 올립니다.");
+    expect(edited.body.precautions).toEqual(["무릎이 아프면 멈추세요."]);
+    expect(edited.body.segments.map((x) => x.voiceGuide)).toEqual(content.segments.map((x) => x.voiceGuide));
+
+    // 소개만 보내면 이름과 주의사항은 그대로다
+    const again = await me.patch<MyContent>(`/me/contents/${content.id}`, { expectedVersion: edited.body.version, summary: "", segments: [] });
+    expect(again.body.title).toBe("서서 하는 레그 레이즈");
+    expect(again.body.precautions).toEqual(["무릎이 아프면 멈추세요."]);
+    expect(again.body.summary).toBe("");
+
+    // 이름을 비울 수는 없다
+    expect((await me.patch(`/me/contents/${content.id}`, { expectedVersion: again.body.version, title: "  ", segments: [] })).status).toBe(400);
+    // 남의 콘텐츠는 고칠 수 없다
+    expect((await (await editor()).patch(`/me/contents/${content.id}`, { expectedVersion: again.body.version, title: "x", segments: [] })).status).toBe(404);
+    // 예전 화면이 쓰던 주소도 같은 일을 한다
+    const old = await me.patch<MyContent>(`/me/contents/${content.id}/guides`, { expectedVersion: again.body.version, segments: [] });
+    expect(old.status).toBe(200);
+
+    // 소개가 비어 있으면 공개를 요청할 수 없다
+    const blocked = await me.post(`/me/contents/${content.id}/submit`, { expectedVersion: old.body.version, confirmed: true });
+    expect(blocked.status).toBe(400);
+    expect(blocked.body.message).toMatch(/소개/);
+  });
+
+  it("소개를 쓰고 확인 표시를 한 뒤 공개를 요청하면 운영자가 승인·공개하고, 올린 사람은 승인할 수 없다", async () => {
+    const { me, content: draft } = await memberDraft();
+    const described = await me.patch<MyContent>(`/me/contents/${draft.id}`, { expectedVersion: draft.version, summary: "옆으로 누워 다리를 들어 올립니다.", segments: [] });
+    const content = described.body;
     expect((await me.post(`/me/contents/${content.id}/submit`, { expectedVersion: content.version, confirmed: false })).status).toBe(400);
     const sent = await me.post<MyContent>(`/me/contents/${content.id}/submit`, { expectedVersion: content.version, confirmed: true });
     expect(sent.status).toBe(200);
     expect(sent.body.status).toBe("IN_REVIEW");
     expect(sent.body.submittedBy).toBe("u-member");
 
-    // 검수 중에는 더 고칠 수 없다
-    expect((await me.patch(`/me/contents/${content.id}/guides`, { expectedVersion: sent.body.version, segments: [] })).status).toBe(403);
+    // 공개를 요청한 뒤에는 더 고칠 수 없다
+    expect((await me.patch(`/me/contents/${content.id}`, { expectedVersion: sent.body.version, segments: [] })).status).toBe(403);
     // 회원은 관리자 API를 쓸 수 없다
     expect((await me.post(`/admin/contents/${content.id}/actions`, { action: "APPROVE" })).status).toBe(403);
 

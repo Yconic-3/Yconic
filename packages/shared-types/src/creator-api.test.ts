@@ -19,7 +19,7 @@ function segment(id: string, voiceGuide: string, startSec: number, endSec: numbe
 const draft = {
   status: "DRAFT" as const,
   title: "사이드 레그 레이즈",
-  summary: "",
+  summary: "옆으로 누워 다리를 들어 올리는 엉덩이 운동입니다.",
   precautions: ["아프면 멈추세요."],
   video: { durationSec: 60 },
   segments: [segment("s1", "오른쪽으로 눕습니다.", 0, 30), segment("s2", "위쪽 다리를 천장 쪽으로 2초에 걸쳐 들어 올립니다.", 30, 60)],
@@ -33,9 +33,14 @@ describe("회원 콘텐츠 올리기 규칙", () => {
     expect(canCreatorEdit({ status: "PUBLISHED" })).toBe(false);
   });
 
-  it("확인 표시를 하면 검수를 요청할 수 있다 (요약이 비어도, 음성 파일이 없어도)", () => {
+  it("확인 표시를 하면 공개를 요청할 수 있다 (음성 파일이 없어도)", () => {
     expect(creatorSubmitBlockedReason(draft, true)).toBeNull();
     expect(creatorSubmitBlockedReason(draft, false)).toMatch(/확인했다는 표시/);
+  });
+
+  it("운동 이름이나 소개가 비어 있으면 막는다 (올린 사람이 쓴다)", () => {
+    expect(creatorSubmitBlockedReason({ ...draft, summary: "  " }, true)).toMatch(/소개/);
+    expect(creatorSubmitBlockedReason({ ...draft, title: "" }, true)).toMatch(/이름/);
   });
 
   it("시각 의존 표현이 남은 단계가 있으면 막는다", () => {
@@ -49,7 +54,7 @@ describe("회원 콘텐츠 올리기 규칙", () => {
     expect(creatorSubmitBlockedReason(empty, true)).toBeNull();
   });
 
-  it("검수 중이면 요청할 수 없다", () => {
-    expect(creatorSubmitBlockedReason({ ...draft, status: "IN_REVIEW" }, true)).toMatch(/검수 중/);
+  it("이미 공개를 요청했으면 다시 요청할 수 없다", () => {
+    expect(creatorSubmitBlockedReason({ ...draft, status: "IN_REVIEW" }, true)).toMatch(/이미 공개를 요청/);
   });
 });

@@ -3,12 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { MyContent } from "@yconic/shared-types";
-import { creatorStatusLine, LoginRequired } from "@/user/components/creator-ui";
-import { Button, ICONS, ListButton, Section } from "@/user/components/ui";
+import { CreatorStatusBadge, creatorStatusNote, LoginRequired } from "@/user/components/creator-ui";
+import { Button, Icon, ICONS, Section } from "@/user/components/ui";
 import { createCreatorApi, creatorErrorMessage } from "@/user/lib/creator-api";
 import { usePage, useShell } from "@/user/lib/shell";
 
-/** 내 콘텐츠 (/my/contents): 내가 올린 콘텐츠와 검수·공개 상태 */
+/** 내 콘텐츠 (/my/contents): 내가 올린 콘텐츠와 공개 상태 */
 export default function MyContentsPage() {
   const { account, say } = useShell();
   const router = useRouter();
@@ -48,15 +48,21 @@ export default function MyContentsPage() {
         <ul className="m-0 flex list-none flex-col gap-3.5 p-0">
           {contents.map((c) => (
             <li key={c.id}>
-              <ListButton
-                icon={ICONS.video}
-                title={c.title}
-                sub={creatorStatusLine(c)}
+              <button
+                type="button"
                 onClick={() => {
-                  void say(`${c.title}. ${creatorStatusLine(c)}`);
+                  void say(`${c.title}. ${creatorStatusNote(c)}`);
                   router.push(`/my/contents/${encodeURIComponent(c.id)}`);
                 }}
-              />
+                className={`flex min-h-[72px] w-full flex-col justify-center gap-1.5 rounded-2xl border-[3px] bg-panel px-[18px] py-3 text-left text-ink hover:border-accent hover:bg-hover ${c.status === "CHANGES_REQUESTED" ? "border-warn" : "border-control"}`}
+              >
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <Icon d={ICONS.video} size={26} />
+                  <span className="min-w-0 flex-1 text-[22px] font-bold">{c.title}</span>
+                  <CreatorStatusBadge status={c.status} />
+                </span>
+                <span className="pl-[38px] text-[18px] text-ink-2">{creatorStatusNote(c)}</span>
+              </button>
             </li>
           ))}
         </ul>
