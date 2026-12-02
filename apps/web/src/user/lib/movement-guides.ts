@@ -1,4 +1,4 @@
-import { knowsMovement, movementLabel, type GuideLevel, type LearningProfile, type MovementId } from "@yconic/shared-types";
+import { knowsMovement, LEARNED_COURSES, movementLabel, type CourseId, type GuideLevel, type LearningProfile, type MovementId } from "@yconic/shared-types";
 import type { PublishedExercise } from "./api";
 import { eunNeun } from "./korean";
 
@@ -28,4 +28,19 @@ export function guideIntro(e: Pick<PublishedExercise, "segments">, profile: Lear
   if (known.length && fresh.length) return `${eunNeun(names(known))} 배우셨으니 짧게, ${eunNeun(names(fresh))} 처음이라 자세히 안내할게요.`;
   if (known.length) return `${eunNeun(names(known))} 배우셨으니 배운 대로 짧게 안내할게요.`;
   return "처음 하는 동작이라 자세와 방향까지 자세히 안내할게요.";
+}
+
+/**
+ * 예전에 강의로 등록한 동작 하나를 끄려면 먼저 할 일 (docs/decisions/0028).
+ * 강의(동작 묶음)는 화면에서 뺐지만, 서버는 등록된 강의에 든 동작을 늘 아는 동작으로 본다. 그래서 동작 하나만 끌 수 없다.
+ * 그 동작이 든 강의의 다른 동작을 하나씩 아는 동작으로 옮겨 적고(declare), 그 강의의 등록을 푼다(남길 강의가 courses).
+ * 그 동작이 등록된 강의에 들어 있지 않으면 할 일이 없다(null).
+ */
+export function unfoldCoursesFor(id: MovementId, learned: readonly CourseId[] | null): { declare: MovementId[]; courses: CourseId[] } | null {
+  const holding = LEARNED_COURSES.filter((c) => learned?.includes(c.id) && c.movements.includes(id));
+  if (!learned || holding.length === 0) return null;
+  return {
+    declare: [...new Set(holding.flatMap((c) => c.movements))].filter((m) => m !== id),
+    courses: learned.filter((c) => !holding.some((h) => h.id === c)),
+  };
 }

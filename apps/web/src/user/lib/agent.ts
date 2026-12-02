@@ -169,7 +169,7 @@ const APP_COMMANDS = new Set<Intent["type"]>([
   "CONSUME",
   "SUPPLY",
   "NEW_CONTENT",
-  "COURSES",
+  "MY_MOVEMENTS",
   "MOVEMENT",
   "VIDEOS",
   "SETTINGS",

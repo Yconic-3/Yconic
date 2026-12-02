@@ -1,12 +1,12 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef } from "react";
-import type { CourseId, GuideLevel, LearningProfile, MovementId } from "@yconic/shared-types";
+import type { GuideLevel, LearningProfile, MovementId } from "@yconic/shared-types";
 import type { PublishedExercise } from "./api";
 import type { SignedInAccount } from "@/lib/auth";
 
 /**
- * 사용자 화면의 틀(UserShell)과 그 안의 페이지(내 계정, 내 강의, 내 콘텐츠 …)가 주고받는 것.
+ * 사용자 화면의 틀(UserShell)과 그 안의 페이지(내 계정, 내 동작, 내 콘텐츠 …)가 주고받는 것.
  * 틀이 머리말·방금 안내·음성 패널·메뉴를 그리고, 페이지는 본문만 그린다.
  * 페이지가 바뀌어도 틀은 그대로라 마이크 듣기와 대화가 끊기지 않는다.
  */
@@ -31,11 +31,7 @@ export interface ShellApi {
   accountReady: boolean;
   /** 로그인·로그아웃 뒤 계정을 다시 읽는다 */
   refreshAccount(): void;
-  /** 내 강의. 로그인하지 않았으면 null */
-  learnedCourses: CourseId[] | null;
-  /** 내 강의를 바꾼다 (저장까지) */
-  setLearnedCourses(courseIds: CourseId[]): Promise<void>;
-  /** 내 동작(강의로 배운 동작, 직접 알린 동작, 여러 번 따라 한 동작). 로그인하지 않았으면 null */
+  /** 내 동작(배웠다고 알린 동작, 여러 번 따라 한 동작). 로그인하지 않았으면 null */
   learning: LearningProfile | null;
   /** 동작 하나를 배웠다고(또는 아니라고) 기록한다. terms는 강사에게 배운 용어 */
   setMovementKnown(id: MovementId, known: boolean, terms?: string): Promise<void>;

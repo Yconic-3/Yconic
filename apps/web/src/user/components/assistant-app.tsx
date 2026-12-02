@@ -3,7 +3,6 @@
 import { usePathname, useRouter } from "next/navigation";
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import {
-  courseLabel,
   DIFFICULTY_LABELS,
   EXERCISE_CATEGORY_LABELS,
   fitSpeechRate,
@@ -12,6 +11,7 @@ import {
   isNarrationAt,
   findsHard,
   knowsMovement,
+  MOVEMENTS,
   movementLabel,
   PRACTICE_THRESHOLD,
   type AgentAction,
@@ -28,7 +28,7 @@ import { createDefaultAgentClient, handleLocally, splitAgentActions } from "@/us
 import { createUserApi, errorMessage, type PublishedExercise } from "@/user/lib/api";
 import { createCoursesApi } from "@/user/lib/courses-api";
 import { createLearningApi, ruleGuide } from "@/user/lib/learning-api";
-import { exerciseGuideLevel, guideIntro, practicedMovements } from "@/user/lib/movement-guides";
+import { exerciseGuideLevel, guideIntro, practicedMovements, unfoldCoursesFor } from "@/user/lib/movement-guides";
 import { eulReul, eunNeun, ieyo } from "@/user/lib/korean";
 import { parseIntent, type Intent } from "@/user/lib/intent";
 import { HOME_VIEW, type View } from "@/user/lib/navigation";
@@ -42,7 +42,7 @@ import { FONT_CHOICES, nearestChoice, RATE_CHOICES, SettingsDialog } from "./set
 import { GuideDialog } from "./guide-dialog";
 import { EXERCISE_TIP, GUIDE_SPEECH_BODY, GUIDE_SPEECH_END, isGuideSkip, markIntroSeen, markTipSeen, readGuideSeen } from "@/user/lib/guide";
 import { afterWakeWord, ARM_MS, createCommandGate, WAKE_WORD } from "@/user/lib/wake-word";
-import { classifyAnswer } from "@/user/lib/confirm";
+import { classifyAnswer, isMidExercise, saidClearly } from "@/user/lib/confirm";
 import { apiBaseUrl, getApiMode } from "@/lib/api-mode";
 import { getServerVoice } from "@/user/lib/server-voice";
 import { createStreamSpeaker, type StreamSpeaker } from "@/user/lib/stream-speech";
@@ -76,7 +76,7 @@ import { Brand, Button, Caution, Icon, ICONS, INPUT_CLASS, ListButton, MicIcon, 
  *
  * 이 틀은 사용자 화면의 모든 주소가 함께 쓰는 레이아웃에 있어서, 주소가 바뀌어도 마이크와 대화가 이어진다.
  * 운동하기 홈(/)과 운동 화면(/exercises/[id])은 이 틀이 직접 그리고,
- * 나머지 페이지(내 계정, 내 강의, 내 콘텐츠 …)는 children으로 받아 본문 자리에 넣는다.
+ * 나머지 페이지(내 계정, 내 동작, 내 콘텐츠 …)는 children으로 받아 본문 자리에 넣는다.
  */
 
 const EXERCISE_PATH = /^\/exercises\/([^/]+)\/?$/;
@@ -204,7 +204,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
     };
   }, []);
 
-  // 내 강의: 로그인하면 불러온다. 로그인하지 않았으면 null (모든 동작을 자세하게 안내)
+  // 예전의 내 강의(동작 묶음). 화면에서는 뺐지만(0028) 예전에 등록한 사람이 있어 읽어 둔다: 서버는 강의에 든 동작을 아는 동작으로 본다
   const coursesApi = useMemo(() => createCoursesApi(), []);
   const [learned, setLearned] = useState<CourseId[] | null>(null);
   const accountId = account?.id ?? null;
@@ -222,7 +222,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
       cancelled = true;
     };
   }, [accountId, coursesApi]);
-  // 내 동작(학습 프로필): 강의로 배운 동작, 직접 알린 동작, 여러 번 따라 한 동작 (docs/decisions/0008)
+  // 내 동작(학습 프로필): 배웠다고 알린 동작, 여러 번 따라 한 동작 (docs/decisions/0008)
   const learningApi = useMemo(() => createLearningApi(), []);
   const [learning, setLearning] = useState<LearningProfile | null>(null);
   const reloadLearning = useCallback(async () => {
@@ -239,16 +239,14 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
     }
     void reloadLearning();
   }, [accountId, reloadLearning]);
-  const setLearnedCourses = useCallback(
-    async (ids: CourseId[]) => {
-      setLearned(await coursesApi.set(ids));
-      // 강의를 바꾸면 그 강의의 동작이 아는 동작에 들어가거나 빠진다
-      await reloadLearning();
-    },
-    [coursesApi, reloadLearning],
-  );
   const setMovementKnown = useCallback(
     async (id: MovementId, known: boolean, terms?: string) => {
+      // 예전에 강의로 등록한 동작을 끌 때는, 그 강의를 동작 하나씩으로 풀어 놓은 뒤에 끈다 (unfoldCoursesFor)
+      const unfold = known ? null : unfoldCoursesFor(id, learned);
+      if (unfold) {
+        for (const other of unfold.declare) await learningApi.setMovement(other, { known: true });
+        setLearned(await coursesApi.set(unfold.courses));
+      }
       setLearning(
         await learningApi.setMovement(id, {
           known,
@@ -256,7 +254,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
         }),
       );
     },
-    [learningApi],
+    [coursesApi, learned, learningApi],
   );
   /** 이 운동을 짧게 안내할지 자세하게 안내할지 (영상 속 동작을 모두 알면 짧게) */
   const levelOf = useCallback((e: Pick<PublishedExercise, "segments">) => exerciseGuideLevel(e, accountId ? learning : null), [accountId, learning]);
@@ -794,7 +792,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
     }
     signOut();
     setAccount(null);
-    if (pathname.startsWith(SUPPLY_PREFIX) || pathname === "/courses") router.push("/");
+    if (pathname.startsWith(SUPPLY_PREFIX) || pathname === "/movements") router.push("/");
     void say("로그아웃했습니다. 운동 찾기와 안내 듣기는 계속 쓸 수 있습니다.");
   }, [pathname, router, say]);
 
@@ -940,25 +938,9 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
         case "NEW_CONTENT":
           goTo("/my/contents/new", "새 콘텐츠 만들기입니다. 운동 영상 파일을 고르고 분석 시작이라고 말해 주세요.");
           return;
-        case "COURSES": {
-          if (!intent.courseId || !readSignedInAccount()) {
-            goTo("/courses", "어떤 강의를 들으셨나요? 하체, 코어, 상체, 스트레칭 중에서 말씀해 주세요.");
-            return;
-          }
-          const id = intent.courseId;
-          const current = learned ?? [];
-          const next = intent.learned ? [...new Set([...current, id])] : current.filter((c) => c !== id);
-          void setLearnedCourses(next)
-            .then(() =>
-              say(
-                intent.learned
-                  ? `${courseLabel(id)} 강의를 수강한 것으로 기록했어요. 그 동작들은 짧게 안내할게요.`
-                  : `${courseLabel(id)} 강의를 수강 목록에서 뺐어요. 그 동작들은 자세하게 안내할게요.`,
-              ),
-            )
-            .catch((e: unknown) => say(`내 강의를 저장하지 못했어요. ${e instanceof Error ? e.message : ""}`));
+        case "MY_MOVEMENTS":
+          goTo("/movements", '내 동작 화면입니다. 배운 동작은 짧게 안내해요. "스쿼트 배웠어"처럼 동작을 하나씩 알려 주세요.');
           return;
-        }
         case "MOVEMENT": {
           if (!readSignedInAccount()) {
             void say("배운 동작을 기록하려면 먼저 로그인해 주세요. 내 계정이라고 말하면 로그인 화면으로 갑니다.");
@@ -1044,15 +1026,17 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
         }
       }
     },
-    [askMicPermission, changeRate, exercise, exercises, goSearch, goTo, handleBack, handleHome, handleLogout, learned, mode, noteStruggle, openExercise, openGuide, say, setLearnedCourses, setMovementKnown, setTts, toggleTtsPause],
+    [askMicPermission, changeRate, exercise, exercises, goSearch, goTo, handleBack, handleHome, handleLogout, mode, noteStruggle, openExercise, openGuide, say, setMovementKnown, setTts, toggleTtsPause],
   );
 
   /**
-   * 말로 화면을 바꾸라고 하면 먼저 묻는다 (docs/decisions/0012). 버튼을 누른 것은 묻지 않는다.
+   * 운동을 하는 중에 말로 화면을 바꾸라고 하면 먼저 묻는다 (docs/decisions/0012, 0028). 하던 운동이 끊기기 때문이다.
+   * 운동 중이 아니면 묻지 않고 바로 간다: 사람이 한 말이 곧 어디로 갈지다. 버튼을 누른 것도 묻지 않는다.
    * 화면을 바꾸는 말이 아니면(재생 조작, 설정 등) 바로 한다.
    */
   const navQuestion = useCallback(
     (intent: Intent): string | null => {
+      if (!exercise || !isMidExercise(sessionRef.current.state)) return null;
       switch (intent.type) {
         case "OPEN": {
           if (exercise?.id === intent.exerciseId) return null;
@@ -1070,8 +1054,8 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
           return "새 콘텐츠 만들기로 갈까요?";
         case "ACCOUNT":
           return readSignedInAccount() ? "내 계정으로 갈까요?" : "로그인 화면으로 갈까요?";
-        case "COURSES":
-          return intent.courseId ? null : "내 강의로 갈까요?";
+        case "MY_MOVEMENTS":
+          return "내 동작으로 갈까요?";
         case "HOME":
           return pathname === "/" ? null : "처음 화면으로 갈까요?";
         case "BACK":
@@ -1145,8 +1129,8 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
 
   /** 에이전트의 답: 화면 이동·멈춤은 바로, 답을 읽고, 안내를 시작하는 조작은 답을 다 읽은 뒤에 한다 */
   const runAgentResponse = useCallback(
-    async (response: AgentChatResponse, seq: number, early: StreamSpeaker | null = null) => {
-      // 화면을 바꾸는 할 일은 대답을 읽은 뒤 먼저 묻는다 (docs/decisions/0012)
+    async (response: AgentChatResponse, seq: number, intent: Intent, early: StreamSpeaker | null = null) => {
+      // 화면을 바꾸는 할 일은 대답을 읽은 뒤에 한다. 운동 중이거나 AI가 짐작한 것이면 먼저 묻는다 (docs/decisions/0012, 0028)
       const isNav = (a: AgentAction) => a.type === "SHOW_LIST" || a.type === "NAVIGATE" || (a.type === "OPEN_EXERCISE" && a.exerciseId !== exercise?.id);
       const nav = response.actions.filter(isNav);
       const { before, after } = splitAgentActions(response.actions.filter((a) => !isNav(a)));
@@ -1161,8 +1145,9 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
       if (nav.length > 0) {
         // 여러 개면 하나만 묻고 그것만 한다 (운동 하나를 여는 것이 가장 구체적이라 먼저)
         const first = nav.find((a) => a.type === "OPEN_EXERCISE") ?? nav[0]!;
-        // 글로 입력했으면 묻지 않고 바로 한다
-        if (quietRepliesRef.current) {
+        // 글로 입력했으면 묻지 않고 바로 한다. 말로 했어도 분명히 말한 것이고 운동 중이 아니면 바로 한다
+        const mid = exercise !== null && isMidExercise(sessionRef.current.state);
+        if (quietRepliesRef.current || (!mid && saidClearly(intent, first))) {
           runAgentAction(first);
           return;
         }
@@ -1294,7 +1279,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
           }
           setThinking(false);
           const reading = early?.started() ? early : null;
-          if (response) void runAgentResponse(response, seq, reading);
+          if (response) void runAgentResponse(response, seq, intent, reading);
           // 읽다가 연결이 끊겼다: 읽은 데서 멈춘다. 같은 말을 규칙으로 다시 처리하지 않는다
           else if (reading) reading.cancel();
           // 에이전트를 못 쓰면 규칙 기반 해석으로 처리한다
@@ -1660,8 +1645,6 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
       account,
       accountReady,
       refreshAccount,
-      learnedCourses: accountId ? learned : null,
-      setLearnedCourses,
       learning: accountId ? learning : null,
       setMovementKnown,
       say,
@@ -1680,7 +1663,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
         return !quiet;
       },
     }),
-    [account, accountReady, accountId, exercises, learned, learning, levelOf, loadError, loadExercises, openExercise, refreshAccount, say, setLearnedCourses, setMovementKnown],
+    [account, accountReady, accountId, exercises, learning, levelOf, loadError, loadExercises, openExercise, refreshAccount, say, setMovementKnown],
   );
 
   // ── 화면에 쓸 값 ──
@@ -1701,7 +1684,8 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
   const pageTitle = isHome ? "소리벗 — 말로 찾고, 듣고 따라 하는 운동" : pageHeadline ? `${pageHeadline} — 소리벗` : "소리벗";
   /** 화면 위 작은 글씨: 지금 어느 쪽(운동하기·콘텐츠 올리기)이고 누가 쓰는지 */
   const eyebrow = `${mode === "supply" ? "콘텐츠 올리기" : "운동하기"} · ${account ? `${account.name}님` : "로그인 전"}`;
-  const coursesLabel = learned?.length ? learned.map(courseLabel).join(", ") : "없음";
+  const knownMovements = accountId && learning ? MOVEMENTS.filter((m) => knowsMovement(learning, m.id)).length : 0;
+  const movementsLabel = knownMovements ? `배운 동작 ${knownMovements}개` : "배운 동작 없음";
 
   const ttsStatus = speech.paused ? "읽기를 잠시 멈췄습니다." : `읽는 중: ${lastSaid.length > 60 ? `${lastSaid.slice(0, 60)}…` : lastSaid}`;
   const ttsPauseLabel = speech.paused ? "이어서 읽기" : "읽기 잠시 멈춤";
@@ -1710,15 +1694,18 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
   /** 안내 상자: 앱이 방금 한 말 (말하는 중이면 표시) + 내가 한 말 */
   const guideBox = (
     <section aria-labelledby="guide-title" className="flex flex-col gap-2">
-      <h2 id="guide-title" className="m-0 flex items-center gap-2 text-[16px] font-bold text-ink-3">
-        안내
+      {/* "말하는 중"은 제목 밖에 둔다. 제목 안에 있으면 화면 읽기 프로그램이 "안내말하는 중"으로 붙여 읽는다 */}
+      <div className="flex items-center gap-2 text-[16px] font-bold">
+        <h2 id="guide-title" className="m-0 text-[16px] font-bold text-ink-3">
+          안내
+        </h2>
         {speech.speaking && (
           <span className="flex items-center gap-1.5 text-accent">
             <span aria-hidden className="h-2 w-2 rounded-full bg-accent" />
             말하는 중
           </span>
         )}
-      </h2>
+      </div>
       <p
         className={`m-0 whitespace-pre-line rounded-2xl border-2 bg-bg px-5 py-4 text-[20px] leading-[1.55] ${
           speech.speaking ? "border-accent shadow-[0_0_0_3px_rgba(220,243,95,0.18)]" : "border-control"
@@ -1727,7 +1714,8 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
         {lastSaid}
       </p>
       {confirmButtons}
-      {!voiceHidden && <p className="m-0 text-[16px] text-ink-3">내가 한 말: {lastHeard ?? "아직 없음"}</p>}
+      {/* 말을 한 뒤에만 보여 준다 (예전에는 화면마다 "내가 한 말: 아직 없음"이 보였다) */}
+      {!voiceHidden && lastHeard && <p className="m-0 text-[16px] text-ink-3">내가 한 말: {lastHeard}</p>}
     </section>
   );
 
@@ -1977,7 +1965,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
       </details>
 
       <p className="m-0 text-[17px] text-ink-3">
-        {EXERCISE_CATEGORY_LABELS[exercise.category]} · {DIFFICULTY_LABELS[exercise.difficulty]} · {formatDuration(exercise.video.durationSec)} · {guideLevelLabel(exerciseLevel)} 안내
+        {EXERCISE_CATEGORY_LABELS[exercise.category]} · {DIFFICULTY_LABELS[exercise.difficulty]} · {formatDuration(exercise.video.durationSec)} · {guideLevelLabel(exerciseLevel)}
         {accountId && (guidesLoading ? " · AI가 내 동작에 맞춘 안내를 만드는 중" : guides?.generatedBy === "ai" ? " · AI 맞춤 안내" : " · 내 동작에 맞춘 안내")}
         {!speech.enabled ? " · 음성 안내 꺼짐(영상 소리 그대로)" : hasNarration(exercise.segments) ? " · 강사가 말하는 부분은 맞춤 안내로 대신 읽어요" : ""}
       </p>
@@ -2000,11 +1988,12 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
           {announce}
         </div>
 
-        {/* ── 머리말: 로고 · 운동하기 · 콘텐츠 올리기 · 로그인/내 계정 · 음성 안내 · 설정 ── */}
+        {/* ── 머리말: 로고 · 운동하기 · 콘텐츠 올리기 · 로그인/내 계정 · 음성 안내 · 사용법 · 설정 ──
+            폰에서는 한 줄: 로고 · 운동하기 · 올리기 · 음성 안내 · 설정. 로그인과 사용법은 설정 안에 있다 (docs/decisions/0028) */}
         <header className="border-b-2 border-line">
-          <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3.5">
-            <Brand />
-            <nav aria-label="메뉴" className="ml-auto flex flex-wrap items-center gap-2.5">
+          <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3.5 max-[640px]:gap-x-1.5 max-[640px]:px-3 max-[640px]:py-2">
+            <Brand markOnPhone />
+            <nav aria-label="메뉴" className="ml-auto flex flex-wrap items-center gap-2.5 max-[640px]:gap-1.5">
               <HeaderTab
                 current={pathname === VIDEOS_PATH || pathname === "/search" || isWatch}
                 icon={ICONS.exercise}
@@ -2012,10 +2001,11 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
               >
                 운동하기
               </HeaderTab>
-              <HeaderTab current={mode === "supply"} icon={ICONS.upload} onClick={() => runIntent({ type: "SUPPLY" })}>
+              <HeaderTab current={mode === "supply"} icon={ICONS.upload} short="올리기" onClick={() => runIntent({ type: "SUPPLY" })}>
                 콘텐츠 올리기
               </HeaderTab>
               <HeaderIcon
+                wideOnly
                 tone="info"
                 icon={account ? ICONS.logout : ICONS.login}
                 label={account ? `내 계정 (${account.name}님)` : "로그인"}
@@ -2030,6 +2020,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
                 onClick={() => setTts(!speech.enabled)}
               />
               <HeaderIcon
+                wideOnly
                 ref={helpButtonRef}
                 tone="ink"
                 icon={ICONS.help}
@@ -2151,10 +2142,10 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
             void say(on ? "단계가 끝날 때마다 넘어갈지 물어볼게요." : "단계가 끝나면 묻지 않고 바로 넘어갈게요.");
           }}
           accountName={account?.name ?? null}
-          coursesLabel={coursesLabel}
+          movementsLabel={movementsLabel}
           isAdmin={!!account?.adminRole}
           onLogin={() => fromSettings(() => runIntent({ type: "ACCOUNT" }))}
-          onCourses={() => fromSettings(() => runIntent({ type: "COURSES", courseId: null, learned: true }))}
+          onMovements={() => fromSettings(() => runIntent({ type: "MY_MOVEMENTS" }))}
           onAccount={() => fromSettings(() => router.push("/account"))}
           onAdmin={() => fromSettings(() => router.push("/admin"))}
           onLogout={() => fromSettings(handleLogout)}
@@ -2173,28 +2164,38 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
   );
 }
 
-/** 머리말의 쪽 탭 (운동하기 · 콘텐츠 올리기). 지금 쪽이면 네온 그린 바탕 + aria-current */
-function HeaderTab({ current, icon, onClick, children }: { current: boolean; icon: string; onClick: () => void; children: ReactNode }) {
+/**
+ * 머리말의 쪽 탭 (운동하기 · 콘텐츠 올리기). 지금 쪽이면 네온 그린 바탕 + aria-current.
+ * 폰에서는 아이콘을 빼고, short가 있으면 그 짧은 이름을 보여 준다 (읽는 이름은 그대로다).
+ */
+function HeaderTab({ current, icon, short, onClick, children }: { current: boolean; icon: string; short?: string; onClick: () => void; children: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      aria-label={children}
       aria-current={current ? "page" : undefined}
-      className={`flex min-h-[52px] items-center gap-2 whitespace-nowrap rounded-[14px] border-[3px] px-4 text-[18px] font-bold ${
+      className={`flex min-h-[52px] items-center gap-2 whitespace-nowrap rounded-[14px] border-[3px] px-4 text-[18px] font-bold max-[640px]:min-h-[48px] max-[640px]:px-3 max-[640px]:text-[16px] ${
         current ? "border-accent bg-accent-grad text-bg" : "border-control bg-bg text-ink hover:border-accent hover:bg-hover"
       }`}
     >
-      <Icon d={icon} size={22} />
-      <span>{children}</span>
+      <span className="flex max-[640px]:hidden">
+        <Icon d={icon} size={22} />
+      </span>
+      <span className={short ? "max-[640px]:hidden" : ""}>{children}</span>
+      {short && <span className="hidden max-[640px]:inline">{short}</span>}
     </button>
   );
 }
 
-/** 머리말의 아이콘 버튼 (로그인 · 음성 안내 · 설정). 글자가 화면에 없으므로 aria-label과 title로 알린다 */
+/**
+ * 머리말의 아이콘 버튼 (로그인 · 음성 안내 · 사용법 · 설정). 글자가 화면에 없으므로 aria-label과 title로 알린다.
+ * wideOnly: 폰에서는 감춘다 (설정 안에 같은 것이 있다).
+ */
 const HeaderIcon = forwardRef<
   HTMLButtonElement,
-  { tone: "info" | "ink"; icon: string; label: string; current?: boolean; pressed?: boolean; expanded?: boolean; onClick: () => void }
->(function HeaderIcon({ tone, icon, label, current, pressed, expanded, onClick }, ref) {
+  { tone: "info" | "ink"; icon: string; label: string; current?: boolean; pressed?: boolean; expanded?: boolean; wideOnly?: boolean; onClick: () => void }
+>(function HeaderIcon({ tone, icon, label, current, pressed, expanded, wideOnly, onClick }, ref) {
   return (
     <button
       ref={ref}
@@ -2205,7 +2206,7 @@ const HeaderIcon = forwardRef<
       aria-current={current ? "page" : undefined}
       aria-pressed={pressed}
       aria-expanded={expanded}
-      className={`flex h-[52px] w-[52px] items-center justify-center rounded-[14px] border-[3px] bg-bg ${
+      className={`h-[52px] w-[52px] items-center justify-center rounded-[14px] border-[3px] bg-bg max-[640px]:h-[48px] max-[640px]:w-[48px] ${wideOnly ? "flex max-[640px]:hidden" : "flex"} ${
         current || expanded ? "border-accent text-accent" : tone === "info" ? "border-info text-info hover:bg-info-tint" : "border-ink text-ink hover:border-accent hover:bg-hover"
       }`}
     >

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { classifyAnswer } from "./confirm";
+import { classifyAnswer, isMidExercise, saidClearly } from "./confirm";
+import { parseIntent } from "./intent";
 import { recommendNext, timesDone } from "./history";
 
 describe("묻고 기다리기: 대답 알아듣기", () => {
@@ -45,5 +46,49 @@ describe("다음 운동 고르기", () => {
     const history = [{ exerciseId: "neck", at: 1 }, { exerciseId: "wall", at: 2 }];
     expect(recommendNext(list, "squat", history)?.id).toBe("chair"); // 안 해 본 것
     expect(timesDone(history, "neck")).toBe(1);
+  });
+});
+
+describe("말로 화면을 바꿀 때 언제 묻는가 (0028)", () => {
+  const exercises = [
+    { id: "squat", title: "5분 스쿼트", tags: ["하체"] },
+    { id: "neck", title: "목 스트레칭", tags: ["목"] },
+  ];
+  const said = (text: string) => parseIntent(text, exercises);
+
+  it("운동을 하는 중이면 묻는다: 시작한 뒤부터 끝나기 전까지 (잠시 멈춘 것도)", () => {
+    for (const s of ["INTRO", "PREPARATION", "IN_PROGRESS", "REST", "PAUSED"] as const) expect(isMidExercise(s), s).toBe(true);
+    for (const s of ["READY", "COMPLETED", "STOPPED"] as const) expect(isMidExercise(s), s).toBe(false);
+    // 운동 화면이 아니다
+    expect(isMidExercise(null)).toBe(false);
+  });
+
+  it("이름을 말한 운동을 여는 것은 분명히 말한 것이다", () => {
+    expect(saidClearly(said("스쿼트 열어 줘"), { type: "OPEN_EXERCISE", exerciseId: "squat", autoplay: false })).toBe(true);
+    expect(saidClearly(said("5분 스쿼트 시작"), { type: "OPEN_EXERCISE", exerciseId: "squat", autoplay: true })).toBe(true);
+  });
+
+  it("AI가 고른 운동을 여는 것은 짐작이다: 다른 운동, 권한 운동, 가리킨 운동", () => {
+    expect(saidClearly(said("스쿼트 열어 줘"), { type: "OPEN_EXERCISE", exerciseId: "neck", autoplay: false })).toBe(false);
+    expect(saidClearly(said("오늘 뭐 할지 추천해 줘"), { type: "OPEN_EXERCISE", exerciseId: "squat", autoplay: true })).toBe(false);
+    expect(saidClearly(said("그거 할래"), { type: "OPEN_EXERCISE", exerciseId: "squat", autoplay: true })).toBe(false);
+  });
+
+  it("목록을 보여 달라는 말에 목록을 보여 주는 것은 분명히 말한 것이다", () => {
+    for (const t of ["운동 목록 보여 줘", "하체 운동 찾아줘", "하체", "운동하기"]) {
+      expect(saidClearly(said(t), { type: "SHOW_LIST", category: null, keyword: null }), t).toBe(true);
+    }
+    expect(saidClearly(said("심심해"), { type: "SHOW_LIST", category: null, keyword: null })).toBe(false);
+  });
+
+  it("처음으로·뒤로는 그렇게 말했을 때만 분명하다", () => {
+    expect(saidClearly(said("처음으로"), { type: "NAVIGATE", destination: "HOME" })).toBe(true);
+    expect(saidClearly(said("뒤로 가"), { type: "NAVIGATE", destination: "BACK" })).toBe(true);
+    expect(saidClearly(said("뒤로 가"), { type: "NAVIGATE", destination: "HOME" })).toBe(false);
+    expect(saidClearly(said("이거 말고"), { type: "NAVIGATE", destination: "BACK" })).toBe(false);
+  });
+
+  it("화면을 바꾸지 않는 할 일은 물을 것이 없다", () => {
+    expect(saidClearly(said("다음"), { type: "PLAYBACK", command: "NEXT" })).toBe(false);
   });
 });

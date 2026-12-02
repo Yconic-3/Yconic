@@ -9,7 +9,7 @@ import { Icon, ICONS } from "./ui";
  * - 음성: 음성 안내 켜기·끄기, 읽기 속도, 부르면 듣기("소리벗")
  * - 화면: 글자 크기
  * - 도움말: 처음에 나온 사용법 다시 보기 (docs/decisions/0013)
- * - 계정: 로그인 전에는 로그인, 로그인 후에는 내 강의 설정·내 계정·로그아웃
+ * - 계정: 로그인 전에는 로그인, 로그인 후에는 내 동작·내 계정·로그아웃
  */
 
 export const RATE_CHOICES = [
@@ -46,11 +46,11 @@ export interface SettingsDialogProps {
   onFont(value: number): void;
   /** 로그인한 사람 이름. 로그인 전이면 null */
   accountName: string | null;
-  /** 지금 등록한 강의 (예: "코어"). 없으면 "없음" */
-  coursesLabel: string;
+  /** 예: 배운 동작 3개 */
+  movementsLabel: string;
   isAdmin: boolean;
   onLogin(): void;
-  onCourses(): void;
+  onMovements(): void;
   onAccount(): void;
   onAdmin(): void;
   onLogout(): void;
@@ -175,7 +175,7 @@ export function SettingsDialog(p: SettingsDialogProps) {
           <Group title="계정">
             {p.accountName ? (
               <>
-                <Row icon={ICONS.book} title="내 강의 설정" sub={`지금: ${p.coursesLabel}`} onClick={p.onCourses} />
+                <Row icon={ICONS.book} title="내 동작" sub={p.movementsLabel} onClick={p.onMovements} />
                 <Row icon={ICONS.user} title="내 계정" sub={`${p.accountName}님`} onClick={p.onAccount} />
                 {p.isAdmin && <Row icon={ICONS.shield} title="관리자 화면" sub="콘텐츠 검수·공개" onClick={p.onAdmin} />}
                 <Row icon={ICONS.logout} title="로그아웃" sub={`${p.accountName}님으로 로그인되어 있습니다`} onClick={p.onLogout} />

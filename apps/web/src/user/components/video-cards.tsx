@@ -7,7 +7,7 @@ import { Icon, ICONS } from "./ui";
 
 /**
  * 유튜브처럼 영상을 고르는 부품: 썸네일, 카드(격자), 줄(목록).
- * 카드 전체가 한 버튼이고, 스크린리더는 "제목, 분류, 길이, 난이도, 안내 수준"을 한 번에 읽는다.
+ * 카드 전체가 한 버튼이고, 스크린리더는 "제목, 분류, 난이도, 길이"를 한 번에 읽는다 (aria-label로 순서를 정해 둔다).
  * 썸네일은 꾸밈이라 스크린리더가 읽지 않는다.
  */
 
@@ -40,8 +40,21 @@ export function Thumbnail({ exercise, className = "", small = false }: { exercis
   );
 }
 
+/**
+ * 카드에 적는 정보: 분류, 난이도, 길이. 배운 동작으로만 된 운동이면 "짧게 안내"를 덧붙인다.
+ * 자세히 안내하는 것이 기본이라 그때는 적지 않는다 (예전에는 카드마다 "처음, 상세 안내"가 붙어 뜻을 알기 어려웠다).
+ */
+function metaParts(e: PublishedExercise, level: GuideLevel): string[] {
+  return [EXERCISE_CATEGORY_LABELS[e.category], DIFFICULTY_LABELS[e.difficulty], formatDuration(e.video.durationSec), ...(level === "concise" ? [guideLevelLabel(level)] : [])];
+}
+
 function meta(e: PublishedExercise, level: GuideLevel): string {
-  return `${EXERCISE_CATEGORY_LABELS[e.category]} · ${formatDuration(e.video.durationSec)} · ${DIFFICULTY_LABELS[e.difficulty]} · ${guideLevelLabel(level)} 안내`;
+  return metaParts(e, level).join(" · ");
+}
+
+/** 화면 읽기 프로그램이 읽는 말: 제목이 먼저, 길이는 한 번만 (썸네일 위의 길이는 읽지 않는다) */
+function spokenName(e: PublishedExercise, level: GuideLevel): string {
+  return [e.title, ...metaParts(e, level)].join(", ");
 }
 
 /** 격자 카드: 썸네일 위, 제목·정보 아래 (시작 화면) */
@@ -50,6 +63,7 @@ export function VideoCard({ exercise, level, onOpen }: { exercise: PublishedExer
     <button
       type="button"
       onClick={onOpen}
+      aria-label={spokenName(exercise, level)}
       className="group flex w-full flex-col gap-3 rounded-[20px] border-[3px] border-transparent p-2 text-left text-ink hover:border-accent hover:bg-hover focus-visible:border-accent"
     >
       <Thumbnail exercise={exercise} />
@@ -78,6 +92,7 @@ export function VideoRow({
     <button
       type="button"
       onClick={onOpen}
+      aria-label={compact || !exercise.summary ? spokenName(exercise, level) : `${spokenName(exercise, level)}. ${exercise.summary}`}
       className={`flex w-full gap-4 rounded-[20px] border-[3px] border-transparent p-2 text-left text-ink hover:border-accent hover:bg-hover focus-visible:border-accent ${
         compact ? "flex-row" : "flex-row max-[700px]:flex-col"
       }`}
