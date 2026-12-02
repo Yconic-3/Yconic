@@ -59,7 +59,7 @@ export function guideTextOf(s: Pick<ExerciseSegment, "voiceGuide" | "conciseGuid
   return level === "concise" && s.conciseGuide?.trim() ? s.conciseGuide : s.voiceGuide;
 }
 
-/** 사용자 화면에 보여 줄 안내 수준 이름 */
+/** 사용자 화면에 보여 줄 안내 수준 이름. 내 동작 화면과 같은 말을 쓴다 (예전: "처음, 상세" / "배운 동작, 간결") */
 export function guideLevelLabel(level: GuideLevel): string {
-  return level === "concise" ? "배운 동작, 간결" : "처음, 상세";
+  return level === "concise" ? "짧게 안내" : "자세히 안내";
 }

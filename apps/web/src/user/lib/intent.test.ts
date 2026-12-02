@@ -104,19 +104,22 @@ describe("parseIntent — 앱 전체 명령 (시안 D)", () => {
     expect(parse("멈춰")).toEqual({ type: "PAUSE" });
   });
 
-  it("운동하기·콘텐츠 올리기·새 콘텐츠·내 강의", () => {
+  it("운동하기·콘텐츠 올리기·새 콘텐츠·내 동작", () => {
     expect(parse("콘텐츠 올리기")).toEqual({ type: "SUPPLY" });
     expect(parse("내 콘텐츠 보여줘")).toEqual({ type: "SUPPLY" });
     expect(parse("새 콘텐츠 만들래")).toEqual({ type: "NEW_CONTENT" });
     expect(parse("운동하기로 바꿔줘")).toEqual({ type: "CONSUME" });
-    expect(parse("내 강의")).toEqual({ type: "COURSES", courseId: null, learned: true });
+    expect(parse("내 동작")).toEqual({ type: "MY_MOVEMENTS" });
+    expect(parse("배운 동작 보여 줘")).toEqual({ type: "MY_MOVEMENTS" });
+    // 예전 이름으로 불러도 같은 화면이다
+    expect(parse("내 강의")).toEqual({ type: "MY_MOVEMENTS" });
+    // "내 동작 설정"은 설정 창이 아니라 내 동작 화면이다
+    expect(parse("내 동작 설정")).toEqual({ type: "MY_MOVEMENTS" });
   });
 
-  it("강의를 말하면 배웠다고 기록하고, '안'이 있으면 뺀다", () => {
-    expect(parse("하체 강의 들었어")).toEqual({ type: "COURSES", courseId: "lower", learned: true });
-    expect(parse("요가 수강했어")).toEqual({ type: "COURSES", courseId: "stretch", learned: true });
-    expect(parse("코어 강의는 안 들었어")).toEqual({ type: "COURSES", courseId: "core", learned: false });
-    // 강의라는 말이 없으면 운동 찾기다
+  it("강의는 이제 고르지 않는다 (0028): 강의를 말해도 강의를 등록하지 않는다", () => {
+    // 부위를 말했으면 그 부위의 운동을 찾는다
+    expect(parse("하체 강의 들었어")).toEqual({ type: "LIST", category: null, keyword: "하체" });
     expect(parse("하체 운동 찾아줘")).toEqual({ type: "LIST", category: null, keyword: "하체" });
   });
 
@@ -148,7 +151,7 @@ describe("parseIntent — 앱 전체 명령 (시안 D)", () => {
     expect(parse("팔굽혀펴기 할 줄 알아")).toEqual({ type: "MOVEMENT", movementId: "pushup", known: true });
     expect(parse("플랭크는 아직 몰라")).toEqual({ type: "MOVEMENT", movementId: "plank", known: false });
     expect(parse("런지 안 배웠어")).toEqual({ type: "MOVEMENT", movementId: "lunge", known: false });
-    // 동작 이름이 없으면 강의로 본다
-    expect(parse("하체 강의 배웠어")).toEqual({ type: "COURSES", courseId: "lower", learned: true });
+    // 동작 이름이 없으면 내 동작 화면으로 간다 (거기서 하나씩 고른다)
+    expect(parse("하체 강의 배웠어")).toEqual({ type: "MY_MOVEMENTS" });
   });
 });

@@ -1,3 +1,6 @@
+import type { AgentAction, ExerciseSessionState } from "@yconic/shared-types";
+import type { Intent } from "./intent";
+
 /**
  * 묻고 기다리기 (docs/decisions/0012): 단계를 넘기거나 화면을 바꾸기 전에 묻고, 사람의 대답을 알아듣는다.
  * "네/다음/좋아"는 그렇게 하자는 뜻, "아니/잠깐/그만"은 하지 말자는 뜻. 그 밖의 말은 대답이 아니다(null).
@@ -29,6 +32,37 @@ const ACTION = new Set([
 const FILLER = new Set(["그거", "그걸로", "그대로", "바로", "지금", "이제", "얼른", "빨리", "어서", "한번", "그냥", "단계", "단계로", "걸로", "거", "그걸"]);
 
 export type Answer = "yes" | "no" | null;
+
+/**
+ * 말로 화면을 바꿀 때 언제 묻는가 (docs/decisions/0028).
+ * 예전에는 늘 물었다("운동 목록 보여 줘" → "운동 고르기로 갈까요?"). 분명히 말한 것을 다시 묻는 것은 느리기만 하다.
+ * 이제는 두 가지 때만 묻는다.
+ * - 운동을 하는 중일 때: 화면을 바꾸면 하던 운동이 끊긴다
+ * - AI가 짐작해서 화면을 바꾸려 할 때: 사람이 한 말만으로는 어디로 갈지 알 수 없었다
+ */
+
+/** 운동을 하는 중인가 (시작했고 아직 끝나지 않았다. 잠시 멈춘 것도 하는 중이다) */
+export function isMidExercise(state: ExerciseSessionState | null): boolean {
+  return state !== null && state !== "READY" && state !== "COMPLETED" && state !== "STOPPED";
+}
+
+/**
+ * AI가 하려는 화면 이동이 사람이 분명히 말한 것인가.
+ * 사람의 말을 규칙으로 읽은 뜻(intent)이 AI가 하려는 일과 같으면 분명히 말한 것이다.
+ * "스쿼트 열어 줘" → 스쿼트 열기는 분명하다. "그거 할래", "추천해 줘" → AI가 고른 운동을 여는 것은 짐작이다.
+ */
+export function saidClearly(intent: Intent, action: AgentAction): boolean {
+  switch (action.type) {
+    case "OPEN_EXERCISE":
+      return intent.type === "OPEN" && intent.exerciseId === action.exerciseId;
+    case "SHOW_LIST":
+      return intent.type === "LIST" || intent.type === "VIDEOS" || intent.type === "CONSUME";
+    case "NAVIGATE":
+      return action.destination === "HOME" ? intent.type === "HOME" : intent.type === "BACK";
+    default:
+      return false;
+  }
+}
 
 /** 띄어 쓴 "해 줘"·"가 줘"·"해 주세요"를 한 낱말로 붙인다 */
 function joinRequests(text: string): string {

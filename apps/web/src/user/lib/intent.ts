@@ -1,4 +1,4 @@
-import { EXERCISE_CATEGORIES, EXERCISE_CATEGORY_LABELS, findMovementInText, LEARNED_COURSES, type CourseId, type ExerciseCategory, type Id, type MovementId } from "@yconic/shared-types";
+import { EXERCISE_CATEGORIES, EXERCISE_CATEGORY_LABELS, findMovementInText, type ExerciseCategory, type Id, type MovementId } from "@yconic/shared-types";
 
 /**
  * 사용자의 말(또는 글)을 앱이 할 일로 바꾼다.
@@ -42,9 +42,9 @@ export type Intent =
   | { type: "CONSUME" }
   | { type: "SUPPLY" }
   | { type: "NEW_CONTENT" }
-  /** 내 강의. 강의를 말했으면 그 강의를 배웠다(learned) 또는 빼 달라고 한 것 */
-  | { type: "COURSES"; courseId: CourseId | null; learned: boolean }
-  /** 내 동작. "스쿼트 배웠어"처럼 동작 하나를 배웠다(known) 또는 모른다고 한 것 */
+  /** 내 동작 화면 (예전의 내 강의) */
+  | { type: "MY_MOVEMENTS" }
+  /** "스쿼트 배웠어"처럼 동작 하나를 배웠다(known) 또는 모른다고 한 것 */
   | { type: "MOVEMENT"; movementId: MovementId; known: boolean }
   | { type: "UNKNOWN" };
 
@@ -72,7 +72,8 @@ const SETTINGS_WORDS = ["설정"];
 const EXPLAIN_WORDS = ["어려워", "어렵", "모르겠", "이해가 안", "이해 안", "헷갈", "쉽게 설명", "다시 설명", "쉽게 말해", "무슨 말이"];
 /** "스쿼트 안내를 시작할까요?"에 "네"라고 답하면 시작으로 본다 */
 const YES_ANSWERS = new Set(["네", "예", "응", "네 시작", "예 시작", "좋아", "좋아요"]);
-const COURSES_WORDS = ["내 강의", "강의", "배웠", "수강"];
+/** 내 동작 화면을 여는 말. "내 강의"는 예전 이름이다. 동작 이름 없이 "배웠어"라고만 해도 이 화면으로 간다 */
+const MY_MOVEMENTS_WORDS = ["내 동작", "배운 동작", "아는 동작", "내 강의", "배웠"];
 const NOT_WORDS = ["안 ", "않", "없", "빼"];
 const LEARN_WORDS = ["배웠", "익혔", "할 줄 알", "할 줄 몰", "모르", "몰라", "잊어"];
 const UNKNOWN_WORDS = ["몰", "모르", "잊어"];
@@ -155,18 +156,15 @@ export function parseIntent(raw: string, exercises: IntentExercise[]): Intent {
   if (hasAny(text, NEW_CONTENT_WORDS)) return { type: "NEW_CONTENT" };
   if (hasAny(text, SUPPLY_WORDS)) return { type: "SUPPLY" };
   if (hasAny(text, CONSUME_WORDS)) return { type: "CONSUME" };
-  if (hasAny(text, SETTINGS_WORDS) && !text.includes("강의")) return { type: "SETTINGS" };
+  if (hasAny(text, SETTINGS_WORDS) && !/강의|동작/.test(text)) return { type: "SETTINGS" };
   if (hasAny(text, EXPLAIN_WORDS)) return { type: "EXPLAIN" };
   if (YES_ANSWERS.has(text.replace(/[.!?,\s]+$/g, ""))) return { type: "START" };
-  // "스쿼트 배웠어", "팔굽혀펴기는 아직 몰라": 강의보다 먼저 동작 하나를 본다
+  // "스쿼트 배웠어", "팔굽혀펴기는 아직 몰라": 동작 하나를 켜고 끈다
   if (hasAny(text, LEARN_WORDS)) {
     const movementId = findMovementInText(text);
     if (movementId) return { type: "MOVEMENT", movementId, known: !hasAny(text, NOT_WORDS) && !hasAny(text, UNKNOWN_WORDS) };
   }
-  if (hasAny(text, COURSES_WORDS)) {
-    const course = LEARNED_COURSES.find((c) => c.words.some((w) => text.includes(w)));
-    return { type: "COURSES", courseId: course?.id ?? null, learned: !hasAny(text, NOT_WORDS) };
-  }
+  if (hasAny(text, MY_MOVEMENTS_WORDS)) return { type: "MY_MOVEMENTS" };
   if (hasAny(text, VIDEOS_WORDS)) return { type: "VIDEOS" };
   if (hasAny(text, HOME_WORDS)) return { type: "HOME" };
   if (hasAny(text, BACK_WORDS)) return { type: "BACK" };

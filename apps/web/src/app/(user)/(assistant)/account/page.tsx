@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { courseLabel } from "@yconic/shared-types";
+import { knowsMovement, MOVEMENTS } from "@yconic/shared-types";
 import { isDemoAccount, safeNextPath, signOut } from "@/lib/auth";
 import { accountLabel, LoginForm } from "@/user/components/login-form";
 import { Button, ICONS, Section } from "@/user/components/ui";
@@ -12,7 +12,7 @@ import { usePage, useShell } from "@/user/lib/shell";
 /**
  * 내 계정 (/account, 시안 D 네온 그린 · 08 로그인 기능 접근 시, 11 내 계정).
  * - 로그인 전: 구글 계정이나 이메일로 로그인, 처음이면 회원가입. 로그인이 필요한 화면에서 넘어오면(?next=) 이유를 알리고, 로그인 뒤 그 화면으로 보낸다
- * - 로그인 후: 계정 정보(계정, 내 강의, 올린 콘텐츠)와 로그아웃
+ * - 로그인 후: 계정 정보(계정, 배운 동작, 올린 콘텐츠)와 로그아웃
  */
 export default function AccountPage() {
   return (
@@ -26,12 +26,16 @@ export default function AccountPage() {
 function reasonFor(next: string | null): string | null {
   if (!next) return null;
   if (next.startsWith("/my")) return "콘텐츠 올리기는 로그인 후 쓸 수 있습니다.";
-  if (next.startsWith("/courses")) return "내 강의는 로그인 후 쓸 수 있습니다.";
+  if (next.startsWith("/movements")) return "내 동작은 로그인 후 쓸 수 있습니다.";
   return "이 기능은 로그인 후 쓸 수 있습니다.";
 }
 
+function knownCount(learning: Parameters<typeof knowsMovement>[0]): number {
+  return MOVEMENTS.filter((m) => knowsMovement(learning, m.id)).length;
+}
+
 function Account() {
-  const { account, refreshAccount, say, learnedCourses } = useShell();
+  const { account, refreshAccount, say, learning } = useShell();
   const router = useRouter();
   const next = useSearchParams().get("next");
   const reason = reasonFor(next);
@@ -81,8 +85,8 @@ function Account() {
           <span className="font-bold">구분.</span> <span className="text-ink-2">{accountLabel(account)}</span>
         </li>
         <li>
-          <span className="font-bold">내 강의.</span>{" "}
-          <span className="text-ink-2">{learnedCourses?.length ? learnedCourses.map(courseLabel).join(", ") : "등록 없음 (모든 동작을 자세히 안내)"}</span>
+          <span className="font-bold">배운 동작.</span>{" "}
+          <span className="text-ink-2">{learning === null ? "확인하는 중" : knownCount(learning) ? `${knownCount(learning)}개 (짧게 안내)` : "아직 없음 (모든 동작을 자세히 안내)"}</span>
         </li>
         <li>
           <span className="font-bold">올린 콘텐츠.</span> <span className="text-ink-2">{uploads === null ? "확인하는 중" : `${uploads}개`}</span>

@@ -52,7 +52,7 @@ export function useExerciseSession(
   videoRef: RefObject<HTMLVideoElement | null>,
   /** fitSec: 이 시간 안에 다 읽도록 말 속도를 맞춘다 (영상 속도에 맞추기) */
   say: (text: string, audioUrl?: string | null, opts?: { fitSec?: number }) => Promise<boolean>,
-  /** 단계마다 읽어 줄 안내 (내 강의에 따라 짧게 또는 자세하게). 없으면 voiceGuide */
+  /** 단계마다 읽어 줄 안내 (내 동작에 따라 짧게 또는 자세하게). 없으면 voiceGuide */
   guideOf: (segment: ExerciseSegment) => string = (s) => s.voiceGuide,
   options: ExerciseSessionOptions = {},
 ): ExerciseSession {

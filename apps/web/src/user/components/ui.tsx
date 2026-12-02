@@ -77,14 +77,14 @@ export function LogoIcon() {
   );
 }
 
-/** 머리말의 로고와 이름. 누르면 운동하기 홈으로 간다 */
-export function Brand() {
+/** 머리말의 로고와 이름. 누르면 운동하기 홈으로 간다. markOnPhone이면 폰에서는 로고만 보인다 (머리말을 한 줄로 두려고) */
+export function Brand({ markOnPhone = false }: { markOnPhone?: boolean }) {
   return (
     <Link href="/" className="flex items-center gap-3 !text-ink no-underline" aria-label="소리벗 운동하기 홈">
       <span className="text-accent">
         <LogoIcon />
       </span>
-      <span className="whitespace-nowrap text-[28px] font-extrabold tracking-[-0.5px]" aria-hidden>
+      <span className={`whitespace-nowrap text-[28px] font-extrabold tracking-[-0.5px] ${markOnPhone ? "max-[640px]:hidden" : ""}`} aria-hidden>
         소리벗
       </span>
     </Link>
@@ -153,7 +153,7 @@ export function ListButton({
   onClick: () => void;
   currentKind?: "page" | "step";
 }) {
-  // 켜진 항목(내 강의 등)은 네온 그린으로 채우고, 지금 단계·지금 화면은 네온 그린 테두리로 알린다 (시안 D 네온 그린)
+  // 켜진 항목(배운 동작 등)은 네온 그린으로 채우고, 지금 단계·지금 화면은 네온 그린 테두리로 알린다 (시안 D 네온 그린)
   const style = pressed
     ? "border-[3px] border-accent bg-accent-grad text-bg"
     : current
