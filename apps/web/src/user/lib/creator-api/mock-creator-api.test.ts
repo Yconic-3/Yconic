@@ -63,17 +63,31 @@ describe("모의 회원 콘텐츠 올리기", () => {
     await expect(s.api.getMyContent(draft.id)).rejects.toSatisfy((e) => e instanceof CreatorApiError && e.code === "NOT_FOUND");
   });
 
-  it("안내를 고치고, 시각 의존 표현이 있으면 막고, 확인하면 검수를 요청한다", async () => {
+  it("안내를 고치고, 시각 의존 표현이 있으면 막고, 소개를 쓰고 확인하면 공개를 요청한다", async () => {
     const s = setup();
     const draft = await draftOf(s);
     const seg = draft.segments[0]!;
-    const visual = await s.api.updateMyGuides(draft.id, { expectedVersion: draft.version, segments: [{ id: seg.id, voiceGuide: "여기에 손을 둡니다." }] });
+    const visual = await s.api.updateMyContent(draft.id, { expectedVersion: draft.version, segments: [{ id: seg.id, voiceGuide: "여기에 손을 둡니다." }] });
     await expect(s.api.submitMyContent(draft.id, { expectedVersion: visual.version, confirmed: true })).rejects.toThrow(/1단계/);
-    const fixed = await s.api.updateMyGuides(draft.id, { expectedVersion: visual.version, segments: [{ id: seg.id, voiceGuide: "의자 등받이에 두 손을 둡니다." }] });
-    await expect(s.api.submitMyContent(draft.id, { expectedVersion: fixed.version, confirmed: false })).rejects.toThrow(/확인/);
-    const sent = await s.api.submitMyContent(draft.id, { expectedVersion: fixed.version, confirmed: true });
+    const fixed = await s.api.updateMyContent(draft.id, { expectedVersion: visual.version, segments: [{ id: seg.id, voiceGuide: "의자 등받이에 두 손을 둡니다." }] });
+    // 초안의 소개는 비어 있다. 올린 사람이 써야 요청할 수 있다
+    expect(fixed.summary).toBe("");
+    await expect(s.api.submitMyContent(draft.id, { expectedVersion: fixed.version, confirmed: true })).rejects.toThrow(/소개/);
+    const described = await s.api.updateMyContent(draft.id, {
+      expectedVersion: fixed.version,
+      title: " 서서 하는 레그 레이즈 ",
+      summary: "의자를 잡고 서서 다리를 옆으로 들어 올립니다.",
+      precautions: ["무릎이 아프면 멈추세요.", "  "],
+      segments: [],
+    });
+    expect(described.title).toBe("서서 하는 레그 레이즈");
+    expect(described.precautions).toEqual(["무릎이 아프면 멈추세요."]);
+    // 보내지 않은 안내는 그대로다
+    expect(described.segments[0]!.voiceGuide).toBe("의자 등받이에 두 손을 둡니다.");
+    await expect(s.api.submitMyContent(draft.id, { expectedVersion: described.version, confirmed: false })).rejects.toThrow(/확인/);
+    const sent = await s.api.submitMyContent(draft.id, { expectedVersion: described.version, confirmed: true });
     expect(sent.status).toBe("IN_REVIEW");
-    await expect(s.api.updateMyGuides(draft.id, { expectedVersion: sent.version, segments: [] })).rejects.toSatisfy(
+    await expect(s.api.updateMyContent(draft.id, { expectedVersion: sent.version, segments: [] })).rejects.toSatisfy(
       (e) => e instanceof CreatorApiError && e.code === "FORBIDDEN",
     );
   });

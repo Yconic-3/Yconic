@@ -20,7 +20,7 @@ import {
   type RequestTtsInput,
   type SubmitMyContentInput,
   type UpdateExerciseContentInput,
-  type UpdateMyGuidesInput,
+  type UpdateMyContentInput,
 } from "@yconic/shared-types";
 import { ApiError } from "../common/errors";
 
@@ -190,12 +190,16 @@ export function parseCreateUpload(body: unknown): CreateUploadInput {
 
 // ── 회원 콘텐츠 올리기 (/me) ──
 
-export function parseUpdateMyGuides(body: unknown): UpdateMyGuidesInput {
+export function parseUpdateMyContent(body: unknown): UpdateMyContentInput {
   const b = obj(body);
   if (!Array.isArray(b.segments)) fail("segments는 목록이어야 합니다.");
   if (b.segments.length > 200) fail("단계가 너무 많습니다.");
   return {
     expectedVersion: int(b.expectedVersion, "expectedVersion"),
+    // 보내지 않은 것은 그대로 둔다
+    ...(b.title === undefined ? {} : { title: str(b.title, "운동 이름", { max: 200 }) }),
+    ...(b.summary === undefined ? {} : { summary: str(b.summary, "운동 소개", { max: 2000 }) }),
+    ...(b.precautions === undefined ? {} : { precautions: strList(b.precautions, "주의사항") }),
     segments: b.segments.map((s, i) => {
       const o = obj(s, `${i + 1}단계`);
       return { id: str(o.id, `${i + 1}단계 id`, { max: 100 }), voiceGuide: str(o.voiceGuide, `${i + 1}단계 음성 안내`, { max: 2000 }) };

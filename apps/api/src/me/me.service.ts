@@ -13,7 +13,7 @@ import {
   type MyContent,
   type MyCourses,
   type SubmitMyContentInput,
-  type UpdateMyGuidesInput,
+  type UpdateMyContentInput,
   type UploadProgress,
   type UploadSession,
   type UploadStatus,
@@ -150,7 +150,7 @@ export class MeService {
       .where(and(eq(contents.id, id), eq(contents.createdBy, account.id)))
       .for("update");
     if (!row) throw notFound("콘텐츠");
-    if (!canCreatorEdit(row)) throw new ApiError("FORBIDDEN", `${CONTENT_STATUS_LABELS[row.status]} 상태의 콘텐츠는 고칠 수 없습니다.`);
+    if (!canCreatorEdit(row)) throw new ApiError("FORBIDDEN", "공개를 요청했거나 공개된 콘텐츠는 고칠 수 없습니다.");
     if (row.version !== expectedVersion) throw new ApiError("CONFLICT", "다른 곳에서 먼저 수정했습니다. 새로 고친 뒤 다시 시도해 주세요.");
     const [reanalysis] = await tx
       .select({ id: contentJobs.id })
@@ -160,7 +160,15 @@ export class MeService {
     return row;
   }
 
-  async updateGuides(account: AuthAccount, id: string, input: UpdateMyGuidesInput): Promise<MyContent> {
+  /** 올린 사람이 제목·소개·주의사항과 단계별 음성 안내를 고친다. 보내지 않은 것은 그대로 둔다 */
+  async updateContent(account: AuthAccount, id: string, input: UpdateMyContentInput): Promise<MyContent> {
+    const title = input.title?.trim();
+    if (title !== undefined && !title) throw new ApiError("VALIDATION", "운동 이름을 적어 주세요.");
+    const info = {
+      ...(title === undefined ? {} : { title }),
+      ...(input.summary === undefined ? {} : { summary: input.summary.trim() }),
+      ...(input.precautions === undefined ? {} : { precautions: input.precautions.map((p) => p.trim()).filter(Boolean) }),
+    };
     return this.db.transaction(async (tx) => {
       const row = await this.lockEditable(tx, account, id, input.expectedVersion);
       const own = new Set((await tx.select({ id: segments.id }).from(segments).where(eq(segments.contentId, id))).map((s) => s.id));
@@ -171,9 +179,10 @@ export class MeService {
       }
       await tx
         .update(contents)
-        .set({ updatedBy: account.id, updatedAt: new Date(), version: row.version + 1 })
+        .set({ ...info, updatedBy: account.id, updatedAt: new Date(), version: row.version + 1 })
         .where(eq(contents.id, id));
-      await writeAudit(tx, actorOf(account), "CONTENT_UPDATED", "CONTENT", id, `올린 사람이 음성 안내 수정: ${row.title} (단계 ${input.segments.length}개)`);
+      const what = [Object.keys(info).length ? "기본 정보" : "", input.segments.length ? `음성 안내 ${input.segments.length}단계` : ""].filter(Boolean).join(", ");
+      await writeAudit(tx, actorOf(account), "CONTENT_UPDATED", "CONTENT", id, `올린 사람이 수정: ${info.title ?? row.title} (${what || "바뀐 것 없음"})`);
       return this.findOwn(tx, account, id);
     });
   }
@@ -194,7 +203,7 @@ export class MeService {
         "CONTENT_STATUS_CHANGED",
         "CONTENT",
         id,
-        `${CONTENT_STATUS_LABELS[row.status]} → ${CONTENT_STATUS_LABELS.IN_REVIEW} (올린 사람이 확인하고 검수 요청)`,
+        `${CONTENT_STATUS_LABELS[row.status]} → ${CONTENT_STATUS_LABELS.IN_REVIEW} (올린 사람이 확인하고 공개 요청)`,
       );
       return this.findOwn(tx, account, id);
     });

@@ -58,7 +58,9 @@ export function createHttpCreatorApi(
     getJob: (jobId) => request("GET", `/me/content-jobs/${enc(jobId)}`),
     listMyContents: () => request("GET", "/me/contents"),
     getMyContent: (contentId) => request("GET", `/me/contents/${enc(contentId)}`),
-    updateMyGuides: (contentId, input) => request("PATCH", `/me/contents/${enc(contentId)}/guides`, input),
+    updateMyContent: (contentId, input) => request("PATCH", `/me/contents/${enc(contentId)}`, input),
+    // 서버는 콘텐츠에 재생 주소를 함께 준다
+    getVideoPlaybackUrl: async (video) => video.url,
     submitMyContent: (contentId, input) => request("POST", `/me/contents/${enc(contentId)}/submit`, input),
   };
 }

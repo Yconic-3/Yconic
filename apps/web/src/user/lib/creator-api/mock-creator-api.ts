@@ -47,17 +47,21 @@ export function createMockCreatorApi(backend: MockBackend, getAccount: () => Sig
       return (await backend.listContents()).filter((c) => c.createdBy === account.id).map(toMyContent);
     },
     getMyContent: async (id) => toMyContent(await own(id)),
-    async updateMyGuides(id, input) {
+    getVideoPlaybackUrl: async (video) => {
+      me();
+      return backend.getVideoPlaybackUrl(video.id).catch(() => null);
+    },
+    async updateMyContent(id, input) {
       const c = await own(id);
       if (!canCreatorEdit(c)) throw new CreatorApiError("FORBIDDEN", "지금 상태에서는 고칠 수 없습니다.");
       const guides = new Map(input.segments.map((s) => [s.id, s.voiceGuide]));
       const updated = await backend.updateContent(id, {
-        title: c.title,
-        summary: c.summary,
+        title: input.title?.trim() || c.title,
+        summary: input.summary === undefined ? c.summary : input.summary.trim(),
         category: c.category,
         difficulty: c.difficulty,
         tags: c.tags,
-        precautions: c.precautions,
+        precautions: input.precautions === undefined ? c.precautions : input.precautions.map((p) => p.trim()).filter(Boolean),
         internalNote: c.internalNote,
         segments: c.segments.map((s) => (guides.has(s.id) ? { ...s, voiceGuide: guides.get(s.id)! } : s)),
         expectedVersion: input.expectedVersion,

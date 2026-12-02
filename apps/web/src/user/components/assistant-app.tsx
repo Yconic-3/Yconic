@@ -1002,7 +1002,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
           }
           void say(
             mode === "supply"
-              ? "잘 못 들었어요. 새 콘텐츠, 분석 시작, 미리 듣기, 검수 요청, 운동하기 중에서 말씀해 주세요."
+              ? "잘 못 들었어요. 새 콘텐츠, 분석 시작, 미리 듣기, 공개 요청, 운동하기 중에서 말씀해 주세요."
               : "그 말로는 영상을 찾지 못했어요. 다른 말로 찾거나, 도움말이라고 말해 주세요.",
           );
           return;
@@ -1226,7 +1226,7 @@ export function AssistantApp({ children }: { children?: ReactNode }) {
           return;
         }
       }
-      // 페이지에서만 쓰는 말 (예: 분석 시작, 검수 요청)
+      // 페이지에서만 쓰는 말 (예: 분석 시작, 공개 요청)
       if (pageCommandsRef.current?.(text)) {
         setThinking(false);
         return;
